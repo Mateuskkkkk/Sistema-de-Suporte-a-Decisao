@@ -47,6 +47,12 @@ export const CSS_CONFIG = `
 .cfg-acao:disabled{background:var(--border);color:var(--text-light);cursor:not-allowed}
 .app-dark .cfg-acao:not(:disabled){color:#082f49}
 .app-shell{--campo:#f8fafc}
+/* transições curtas: só opacidade e deslocamento, que o navegador anima sem recalcular o layout.
+   fill-mode backwards: ao terminar, nenhum transform fica aplicado (não interfere em elementos fixos). */
+@keyframes cfgEntrar{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes cfgSurgir{from{opacity:0}to{opacity:1}}
+.app-transicao{animation:cfgEntrar .2s cubic-bezier(.2,.7,.3,1) backwards}
+.aba-transicao{display:flex;flex-direction:column;gap:12px;min-width:0;animation:cfgSurgir .15s ease-out backwards}
 /* rodapé com o botão de executar: fica sempre visível, mesmo com o painel rolado */
 .cfg-rodape{position:sticky;bottom:0;z-index:3;margin:16px -18px 0;padding:12px 18px 16px;background:var(--card);border-top:1px solid var(--border);border-radius:0 0 10px 10px}
 `

@@ -84,9 +84,9 @@ const CSS = `
   .sim-root ::-webkit-scrollbar-track { background: var(--bg); }
   .sim-root ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
   .sim-root input, .sim-root select, .sim-root textarea, .sim-root button { font-family: 'Fira Sans', sans-serif; }
-  @keyframes sim-fade { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes sim-fade { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
   @keyframes sim-spin  { to { transform: rotate(360deg); } }
-  .sim-fade { animation: sim-fade 0.35s ease both; }
+  .sim-fade { animation: sim-fade 0.2s ease-out backwards; }
   .sim-spin { animation: sim-spin 1.2s linear infinite; }
   .sim-tab { padding:8px 16px; border-radius:9px; border:none; font-size:12px; font-weight:700; cursor:pointer; transition:all 0.15s; white-space:nowrap; }
   .sim-tab.on  { background:var(--orange-pale); color:var(--orange-deep); }
@@ -2327,6 +2327,7 @@ const PainelResultados = React.memo(function PainelResultados({ resultados, simM
         {abas.map(t=><button key={t.id} role="tab" aria-selected={resultTab===t.id} className={`sim-tab ${resultTab===t.id?'on':'off'}`} onClick={()=>onResultTab(t.id)}>{t.label}</button>)}
       </div>
 
+      <div key={resultTab} className="aba-transicao">
       {resultTab==='indicadores' && (<>
         <MetricsRow resultados={resultados} modo={modo}/>
         <Charts resultados={resultados} params={simMeta?.params} modo={modo} usarNiveisMeta={simMeta?.usarNiveisMeta} soVolume/>
@@ -2343,6 +2344,7 @@ const PainelResultados = React.memo(function PainelResultados({ resultados, simM
       {resultTab==='vazoes'    && <VazoesDetail resultados={resultados} modo={modo}/>}
       {resultTab==='garantia'  && simMeta && <GarantiaAnalise resultados={resultados} modo={simMeta.modo} vazaoConjunta={simMeta.vazaoConjunta} params={simMeta.params}/>}
       {resultTab==='comparar'  && cenarioA && <ComparacaoCenarios cenarioA={cenarioA} resultados={resultados} simMeta={simMeta}/>}
+      </div>
     </>
   )
 })

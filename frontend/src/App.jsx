@@ -121,6 +121,7 @@ export default function App() {
       </aside>
       <main className="app-conteudo">
 
+      <div key={view} className="app-transicao">
       {view === 'inicio' ? (
         <Inicio
           apiUrl={apiUrl}
@@ -154,6 +155,7 @@ export default function App() {
       ) : (
         <PainelPrevisao apiUrl={apiUrl} acudeInicial={acudeInicial} darkMode={darkMode} />
       )}
+      </div>
       </main>
       <ChartExportMenu />
     </div>

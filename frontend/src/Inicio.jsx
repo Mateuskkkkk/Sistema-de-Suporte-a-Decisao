@@ -71,7 +71,7 @@ ${cssEscuro('.ini-root.ini-dark')}
 .ini-tooltip small{color:#cbd5e1}
 .ini-card{width:380px;max-width:calc(100% - 32px);padding:16px 16px 14px;z-index:7;max-height:calc(100% - 32px);overflow:auto}
 /* painel do açude fixo à direita do mapa; os controles do mapa abrem espaço para ele */
-@media (min-width:761px){.ini-card{left:auto!important;top:16px!important;right:16px;bottom:16px;width:400px;max-height:none;padding:20px 20px 16px;border-radius:12px}.ini-root.com-painel .ini-zoom{right:432px}.ini-root.com-painel .ini-legenda,.ini-root.com-painel .ini-dica{right:432px}.ini-card h3{font-size:21px}.ini-dados{gap:8px}.ini-dados div{padding:9px 10px}}
+@media (min-width:761px){.ini-card{left:auto!important;top:16px!important;right:16px;bottom:16px;width:400px;max-height:none;padding:20px 20px 16px;border-radius:12px;animation:iniPainel .18s cubic-bezier(.2,.7,.3,1) backwards}@keyframes iniPainel{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}.ini-root.com-painel .ini-zoom{right:432px}.ini-root.com-painel .ini-legenda,.ini-root.com-painel .ini-dica{right:432px}.ini-card h3{font-size:21px}.ini-dados{gap:8px}.ini-dados div{padding:9px 10px}}
 .ini-card h3{font-size:19px;margin:0;font-weight:800}
 .ini-card .local{font-size:12.5px;color:var(--text-light);margin-top:2px}
 .ini-fechar{border:0;background:transparent;color:var(--text-light);cursor:pointer;padding:2px;line-height:0}
