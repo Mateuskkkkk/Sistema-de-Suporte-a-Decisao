@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from 'react'
+﻿import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   AreaChart, Area, LineChart, Line, BarChart, Bar, ComposedChart,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceArea,
@@ -9,7 +9,7 @@ import {
   Plus, Trash2, Database, Calendar, Settings2, Zap, ChevronDown,
   ChevronLeft, ChevronRight, BarChart3, TrendingDown, Droplets,
   Save, Info, Shield, ArrowLeftRight, FileSpreadsheet, BarChart2,
-  Activity,
+  Activity, SlidersHorizontal,
 } from 'lucide-react'
 import * as XLSX from './utils/planilha'
 import { downloadElementAsPng } from './components/ChartExportMenu'
@@ -104,6 +104,22 @@ const CSS = `
   .sim-erro-campo { font-size: 10px; color: var(--red); margin-top: 3px; font-weight: 600; line-height: 1.3; }
   .sim-layout { padding: 14px 26px 0; display: grid; grid-template-columns: 295px minmax(0, 1fr); gap: 16px; align-items: start; }
   .sim-config-card { position: sticky; top: 16px; }
+  .sim-layout.recolhido { grid-template-columns: minmax(0, 1fr); }
+  .sim-config-wrap { display: contents; }
+  .sim-config-wrap.oculto { display: none; }
+  .sim-graficos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sim-graficos > .sim-graf-largo { grid-column: 1 / -1; }
+  .sim-duas-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (min-width: 1200px) {
+    .sim-layout.recolhido .sim-graficos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sim-layout.recolhido .sim-duas-col { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  }
+  .sim-pilha { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sim-resumo { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 14px 18px; }
+  .sim-resumo-titulo { font-size: 17px; font-weight: 800; color: var(--text); }
+  .sim-resumo-dados { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 6px; }
+  .sim-resumo-dado { font-size: 11.5px; color: var(--text-light); }
+  .sim-resumo-dado strong { color: var(--text); font-weight: 700; }
   .sim-header { padding: 18px 26px 0; }
   @media (max-width: 900px) {
     .sim-layout { grid-template-columns: minmax(0, 1fr); padding: 12px 12px 0; }
@@ -576,7 +592,7 @@ function corFaixaGrafico(nome, racionamento = 0) {
   return 'var(--serie-1)'
 }
 
-function Charts({ resultados, params, modo, usarNiveisMeta = false }) {
+function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = false }) {
   const [selVol,setSelVol]=useState('todos')
   const [selDem,setSelDem]=useState('todos')
   const [selRac,setSelRac]=useState('todos')
@@ -687,7 +703,8 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false }) {
   const activeRes = (sel) => sel==='todos'?resultados:[resultados[sel]]
 
   return (
-    <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
+    <div className="sim-graficos">
+      <div className="sim-graf-largo">
       <ChartCard title="Volume Armazenado (%)" subtitle={marcarFalhas && falhaKeys.length ? 'Pontos vermelhos: meses com falha de atendimento' : undefined}>
         <ResSel resultados={resultados} sel={selVol} onChange={setSelVol}/>
         <div style={{display:'flex',gap:14,flexWrap:'wrap',marginBottom:6,fontSize:10.5,color:'var(--text-mid)'}}>
@@ -726,7 +743,9 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false }) {
           </ResponsiveContainer>
         </div>
       </ChartCard>
+      </div>
 
+      {!soVolume && <>
       <ChartCard title="Demanda: Solicitada vs Atendida" subtitle="m³/s mensal">
         <ResSel resultados={resultados} sel={selDem} onChange={setSelDem}/>
         <ZoomReset zoom={demZoom}/>
@@ -801,6 +820,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false }) {
           </div>
         </ChartCard>
       )}
+      </>}
     </div>
   )
 }
@@ -2263,26 +2283,58 @@ function X({ size=14 }) {
 // =============================================================================
 // Área de resultados. É memoizada para que digitar no painel de configuração
 // não redesenhe os gráficos e tabelas a cada tecla.
-const PainelResultados = React.memo(function PainelResultados({ resultados, simMeta, cenarioA, resultTab, onResultTab }) {
+// Cabeçalho dos resultados: o que foi simulado e acesso à configuração recolhida.
+function ResumoSimulacao({ resultados, simMeta, configRecolhida, onAlternarConfig }) {
+  const nomes = resultados.map(r => r.reservatorio).join(' + ')
+  const dados = [
+    ['Modo', simMeta?.modo || 'Individual'],
+    ['Período', simMeta?.periodo],
+    ['Demanda', simMeta?.demandas],
+    ['Cenário', simMeta?.cenarioHidrologicoNome || 'Histórico'],
+    ['Níveis meta', simMeta?.usarNiveisMeta ? 'aplicados' : 'não aplicados'],
+  ].filter(([, v]) => v)
+  return (
+    <Card className="sim-resumo">
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--orange)' }}>Resultado da simulação</div>
+        <div className="sim-resumo-titulo">{nomes}</div>
+        <div className="sim-resumo-dados">
+          {dados.map(([k, v]) => <span key={k} className="sim-resumo-dado">{k}: <strong>{v}</strong></span>)}
+        </div>
+      </div>
+      <button className="sim-ghost" onClick={onAlternarConfig} aria-expanded={!configRecolhida}>
+        <SlidersHorizontal size={12}/> {configRecolhida ? 'Editar configuração' : 'Recolher configuração'}
+      </button>
+    </Card>
+  )
+}
+
+const PainelResultados = React.memo(function PainelResultados({ resultados, simMeta, cenarioA, resultTab, onResultTab, configRecolhida, onAlternarConfig }) {
   const modo = simMeta?.modo || 'Individual'
   const abas = [
-    {id:'indicadores', label:'Indicadores'},
-    {id:'graficos',    label:'Gráficos'},
+    {id:'indicadores', label:'Visão geral'},
+    {id:'graficos',    label:'Séries mensais'},
     {id:'vazoes',      label:'Balanço Hídrico'},
     {id:'garantia',    label:'Garantia'},
     ...(cenarioA ? [{id:'comparar', label:'Comparar cenários'}] : []),
   ]
   return (
     <>
+      <ResumoSimulacao resultados={resultados} simMeta={simMeta} configRecolhida={configRecolhida} onAlternarConfig={onAlternarConfig}/>
       <div role="tablist" aria-label="Resultados" style={{display:'flex',gap:3,background:'var(--card)',border:'1.5px solid var(--border)',borderRadius:'var(--radius-sm)',padding:3,width:'fit-content',maxWidth:'100%',boxShadow:'var(--shadow-sm)',flexWrap:'wrap'}}>
         {abas.map(t=><button key={t.id} role="tab" aria-selected={resultTab===t.id} className={`sim-tab ${resultTab===t.id?'on':'off'}`} onClick={()=>onResultTab(t.id)}>{t.label}</button>)}
       </div>
 
       {resultTab==='indicadores' && (<>
         <MetricsRow resultados={resultados} modo={modo}/>
-        <IndicadoresDesempenho resultados={resultados} sistema={simMeta?.indicadoresSistema}/>
-        <MesesAbastecidos resultados={resultados} modo={modo} params={simMeta?.params}/>
-        <FailureDetail resultados={resultados} modo={modo}/>
+        <Charts resultados={resultados} params={simMeta?.params} modo={modo} usarNiveisMeta={simMeta?.usarNiveisMeta} soVolume/>
+        <div className="sim-duas-col">
+          <IndicadoresDesempenho resultados={resultados} sistema={simMeta?.indicadoresSistema}/>
+          <div className="sim-pilha">
+            <MesesAbastecidos resultados={resultados} modo={modo} params={simMeta?.params}/>
+            <FailureDetail resultados={resultados} modo={modo}/>
+          </div>
+        </div>
         {simMeta?.cenarioHidrossistema==='pgps_fogareiro_quixeramobim_cenario_1'&&<PgpsValidation resultados={resultados}/>}
       </>)}
       {resultTab==='graficos'  && <Charts resultados={resultados} params={simMeta?.params} modo={modo} usarNiveisMeta={simMeta?.usarNiveisMeta}/>}
@@ -2304,6 +2356,9 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
   const [apiError,setApiError]=useState(null)
   const [activeTab,setActiveTab]=useState('padrao')
   const [resultTab,setResultTab]=useState('indicadores')
+  // depois de simular, o painel de configuração recolhe para os resultados ocuparem a largura toda
+  const [configRecolhida,setConfigRecolhida]=useState(false)
+  const alternarConfig=useCallback(()=>setConfigRecolhida(v=>!v),[])
   const [activeRes,setActiveRes]=useState([])
   const [cenarioA,setCenarioA]=useState(null)        // cenário fixado para comparação
   const [segundosSimulando,setSegundosSimulando]=useState(0)
@@ -2379,6 +2434,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
 
       const data=await api.runSimulacao(payloadComPlano)
       setResultados(data.resultados)
+      setConfigRecolhida(true)
       setMostrarNiveis(false)
       setSimMeta({
         modo:payload.modo,
@@ -2410,7 +2466,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
   // dados extras guardados no arquivo de configuração e restaurados ao abri-lo
   const obterExtrasConfig = () => ({ usarNiveisMeta: activeTab === 'meta', planoSecasSessao: planoSecasSession })
   const handleAbrirConfig = (config) => {
-    setResultados(null); setSimMeta(null); setError(null); setResultTab('indicadores')
+    setResultados(null); setSimMeta(null); setError(null); setResultTab('indicadores'); setConfigRecolhida(false)
     setPlanoSecasSession(config.planoSecasSessao || {})
     setActiveTab(config.usarNiveisMeta ? 'meta' : 'padrao')
   }
@@ -2480,9 +2536,11 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         </div>
       )}
 
-      <div className="sim-layout">
+      <div className={`sim-layout${configRecolhida && resultados && !loading ? ' recolhido' : ''}`}>
 
+        <div className={`sim-config-wrap${configRecolhida && resultados && !loading ? ' oculto' : ''}`}>
         <ConfigPanel resList={resList} presets={presets} onSimulate={handleSimulate} loading={loading} onResChange={setActiveRes} onReset={handleReset} onPresetApply={handlePresetApply} appliedCurvas={curvasOtimizadas} acudeInicial={acudeInicial} obterExtrasConfig={obterExtrasConfig} onAbrirConfig={handleAbrirConfig}/>
+        </div>
 
         <div style={{display:'flex',flexDirection:'column',gap:12,minWidth:0}}>
 
@@ -2549,7 +2607,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
               {!loading&&resultados&&(
                 <>
                   <div id="sim-anchor"/>
-                  <PainelResultados resultados={resultados} simMeta={simMeta} cenarioA={cenarioA} resultTab={resultTab} onResultTab={setResultTab}/>
+                  <PainelResultados resultados={resultados} simMeta={simMeta} cenarioA={cenarioA} resultTab={resultTab} onResultTab={setResultTab} configRecolhida={configRecolhida} onAlternarConfig={alternarConfig}/>
                 </>
               )}
             </>

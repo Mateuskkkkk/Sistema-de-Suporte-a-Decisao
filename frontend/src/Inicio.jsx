@@ -70,6 +70,8 @@ ${cssEscuro('.ini-root.ini-dark')}
 .ini-tooltip{position:absolute;pointer-events:none;background:#0f172a;color:#fff;font-size:12px;padding:6px 9px;border-radius:8px;white-space:nowrap;z-index:6}
 .ini-tooltip small{color:#cbd5e1}
 .ini-card{width:380px;max-width:calc(100% - 32px);padding:16px 16px 14px;z-index:7;max-height:calc(100% - 32px);overflow:auto}
+/* painel do açude fixo à direita do mapa; os controles do mapa abrem espaço para ele */
+@media (min-width:761px){.ini-card{left:auto!important;top:16px!important;right:16px;bottom:16px;width:400px;max-height:none;padding:20px 20px 16px;border-radius:12px}.ini-root.com-painel .ini-zoom{right:432px}.ini-root.com-painel .ini-legenda,.ini-root.com-painel .ini-dica{right:432px}.ini-card h3{font-size:21px}.ini-dados{gap:8px}.ini-dados div{padding:9px 10px}}
 .ini-card h3{font-size:19px;margin:0;font-weight:800}
 .ini-card .local{font-size:12.5px;color:var(--text-light);margin-top:2px}
 .ini-fechar{border:0;background:transparent;color:var(--text-light);cursor:pointer;padding:2px;line-height:0}
@@ -381,7 +383,11 @@ export default function Inicio({ apiUrl, darkMode = false, onAbrirModulo }) {
       const [px, py] = projetar(a.lon, a.lat)
       setVista(v => {
         const k = Math.max(v.k, k0 * 2.5)
-        return { k, x: tam.w * 0.62 - px * k, y: tam.h / 2 - py * k }
+        // centraliza na área livre: à esquerda do painel lateral, ou acima dele no celular
+        const largo = tam.w > 760
+        const cx = largo ? (tam.w - 432) / 2 : tam.w / 2
+        const cy = largo ? tam.h / 2 : tam.h * 0.28
+        return { k, x: cx - px * k, y: cy - py * k }
       })
     }
   }, [api, detalhes, k0, tam])
@@ -412,7 +418,7 @@ export default function Inicio({ apiUrl, darkMode = false, onAbrirModulo }) {
   const anosSerie = det?.afluencias?.length ? `${det.afluencias[0].ano}–${det.afluencias[det.afluencias.length - 1].ano}` : '…'
 
   return (
-    <div ref={raiz} className={`ini-root ${darkMode ? 'ini-dark' : ''}`}>
+    <div ref={raiz} className={`ini-root ${darkMode ? 'ini-dark' : ''}${sel ? ' com-painel' : ''}`}>
       <style>{CSS}</style>
 
       {vista && (
