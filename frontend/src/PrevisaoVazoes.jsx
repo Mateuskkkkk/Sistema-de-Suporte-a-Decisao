@@ -1,4 +1,5 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+﻿import { VARS_ESCURO } from './tema'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, ReferenceArea,
   Tooltip, XAxis, YAxis,
@@ -7,7 +8,7 @@ import {
   Activity, BarChart3, BrainCircuit, Check, Download, RefreshCw, Search,
   SlidersHorizontal, TrendingUp, Waves,
 } from 'lucide-react'
-import * as XLSX from 'xlsx'
+import * as XLSX from './utils/planilha'
 
 const MESES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ']
 
@@ -34,26 +35,16 @@ function Card({ children, style }) {
 
 function Field({ label, children }) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-light)', textTransform: 'uppercase' }}>{label}</span>
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span className="cfg-rotulo">{label}</span>
       {children}
     </label>
   )
 }
 
 function Control({ as, children, style, ...props }) {
-  const base = {
-    width: '100%',
-    border: '1.5px solid var(--border)',
-    borderRadius: 'var(--radius-xs)',
-    background: 'var(--card)',
-    color: 'var(--text)',
-    padding: '8px 10px',
-    font: "700 12px 'Sora', sans-serif",
-    outline: 'none',
-  }
-  if (as === 'select') return <select {...props} style={{ ...base, cursor: 'pointer', ...style }}>{children}</select>
-  return <input {...props} style={{ ...base, ...style }} />
+  if (as === 'select') return <select className="cfg-campo" {...props} style={{ cursor: 'pointer', ...style }}>{children}</select>
+  return <input className="cfg-campo" {...props} style={style} />
 }
 
 function Metric({ label, value, sub, icon: Icon }) {
@@ -110,7 +101,7 @@ function useBoxZoom(data, key = 'data') {
       },
     },
     area: left !== null && right !== null
-      ? <ReferenceArea x1={left} x2={right} strokeOpacity={0.3} fill="#2a9d8f" fillOpacity={0.16} />
+      ? <ReferenceArea x1={left} x2={right} strokeOpacity={0.3} fill="var(--teal)" fillOpacity={0.16} />
       : null,
   }
 }
@@ -204,7 +195,7 @@ function exportPrevisao(previsao, reservatorio, importancia) {
   XLSX.writeFile(wb, `previsao_afluencia_${String(reservatorio || 'reservatorio').replace(/\s+/g, '_')}.xlsx`)
 }
 
-export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' }) {
+export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false, mode = 'qxx' }) {
   const base = apiBase(apiUrl)
   const [reservatorios, setReservatorios] = useState([])
   const [query, setQuery] = useState('')
@@ -235,9 +226,10 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
       .then(data => {
         const lista = (Array.isArray(data) ? data : []).map(r => r.CORPO).filter(Boolean)
         setReservatorios(lista)
-        if (lista[0]) {
-          setReservatorio(lista[0])
-          setQuery(lista[0])
+        const inicial = lista.includes(acudeInicial?.nome) ? acudeInicial.nome : lista[0]
+        if (inicial) {
+          setReservatorio(inicial)
+          setQuery(inicial)
         }
       })
       .catch(e => setMsg({ type: 'error', text: e.message }))
@@ -374,9 +366,9 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
 
   return (
     <div className={`pv-root ${darkMode ? 'pv-dark' : ''}`} style={{ minHeight: 600, padding: '18px 26px 48px' }}>
-      <style>{`.pv-root{--bg:#fdf6ee;--orange:#e07b2a;--orange-pale:#fdebd3;--orange-deep:#c46318;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--blue-pale:#dde8f8;--red:#d94040;--red-pale:#fde8e8;--text:#1e1208;--text-mid:#5a3c24;--text-light:#9a7055;--border:#ecdcc8;--border-light:#f5ebe0;--card:#fff;--shadow:0 2px 16px rgba(150,90,40,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Sora',sans-serif;background:var(--bg);color:var(--text)}.pv-dark{--bg:#050403;--card:#0d0805;--text:#fff7ef;--text-mid:#efd0b8;--text-light:#c0987c;--border:#2a1a10;--border-light:#1f140d;--orange-pale:#3a1d0b;--orange-deep:#ff9b42;--teal-pale:#09231f;--blue-pale:#071634;--red-pale:#2a0c0c;--shadow:0 2px 18px rgba(0,0,0,.45)}.pv-layout{display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px;align-items:start}.pv-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Sora',sans-serif}.pv-btn:disabled{cursor:not-allowed;opacity:.55}.pv-primary{background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff}.pv-ghost{background:var(--card);color:var(--text-mid);border:1.5px solid var(--border)}.pv-tabbar{display:flex;gap:4px;background:var(--card);border:1.5px solid var(--border);border-radius:9px;padding:3px;width:fit-content}.pv-tab{border:0;border-radius:7px;background:transparent;color:var(--text-light);font:900 12px 'Sora',sans-serif;padding:8px 13px;cursor:pointer}.pv-tab.on{background:var(--orange-pale);color:var(--orange-deep)}.pv-section{border-top:1.5px solid var(--border-light);padding-top:13px;margin-top:13px}.pv-model-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--border-light);padding:4px;border-radius:9px}.pv-model-option{border:0;border-radius:7px;padding:8px 6px;background:transparent;color:var(--text-light);font:900 11px 'Sora',sans-serif;cursor:pointer}.pv-model-option.on{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 5px rgba(80,40,10,.12)}.pv-indicator-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}.pv-indicator{display:grid;grid-template-columns:18px minmax(0,1fr) 45px;gap:8px;align-items:center;width:100%;padding:8px;border:1.5px solid var(--border-light);border-radius:8px;background:var(--card);color:var(--text);text-align:left;cursor:pointer;font-family:'Sora',sans-serif}.pv-indicator.on{border-color:var(--teal);background:var(--teal-pale)}.pv-check{width:16px;height:16px;border:1.5px solid var(--border);border-radius:4px;display:flex;align-items:center;justify-content:center;background:var(--card)}.pv-indicator.on .pv-check{background:var(--teal);border-color:var(--teal);color:#fff}.pv-importance-track{height:4px;border-radius:3px;background:var(--border-light);overflow:hidden;margin-top:4px}.pv-importance-fill{height:100%;background:var(--orange);border-radius:3px}.pv-table-wrap{max-height:430px;overflow:auto;border:1.5px solid var(--border);border-radius:var(--radius-sm)}.pv-table{width:100%;border-collapse:collapse;font-size:12px}.pv-table th{position:sticky;top:0;background:var(--card);color:var(--text-light);text-align:left;padding:8px;border-bottom:1.5px solid var(--border-light)}.pv-table td{padding:8px;border-bottom:1px solid var(--border-light)}@keyframes pv-spin{to{transform:rotate(360deg)}}.pv-spin{animation:pv-spin 1s linear infinite}@media(max-width:920px){.pv-layout{grid-template-columns:1fr}.pv-tabbar{width:100%}.pv-tab{flex:1}}`}</style>
+      <style>{`.pv-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--serie-4:#9b2dca;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--blue-pale:#dde8f8;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pv-dark{${VARS_ESCURO}}.pv-layout{display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px;align-items:start}.pv-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Fira Sans',sans-serif}.pv-btn:disabled{cursor:not-allowed;opacity:.55}.pv-primary{background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff}.pv-ghost{background:var(--card);color:var(--text-mid);border:1.5px solid var(--border)}.pv-tabbar{display:flex;gap:4px;background:var(--card);border:1.5px solid var(--border);border-radius:9px;padding:3px;width:fit-content}.pv-tab{border:0;border-radius:7px;background:transparent;color:var(--text-light);font:900 12px 'Fira Sans',sans-serif;padding:8px 13px;cursor:pointer}.pv-tab.on{background:var(--orange-pale);color:var(--orange-deep)}.pv-section{border-top:1.5px solid var(--border-light);padding-top:13px;margin-top:13px}.pv-model-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--border-light);padding:4px;border-radius:9px}.pv-model-option{border:0;border-radius:7px;padding:8px 6px;background:transparent;color:var(--text-light);font:900 11px 'Fira Sans',sans-serif;cursor:pointer}.pv-model-option.on{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 5px rgba(15,23,42,.12)}.pv-indicator-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}.pv-indicator{display:grid;grid-template-columns:18px minmax(0,1fr) 45px;gap:8px;align-items:center;width:100%;padding:8px;border:1.5px solid var(--border-light);border-radius:8px;background:var(--card);color:var(--text);text-align:left;cursor:pointer;font-family:'Fira Sans',sans-serif}.pv-indicator.on{border-color:var(--teal);background:var(--teal-pale)}.pv-check{width:16px;height:16px;border:1.5px solid var(--border);border-radius:4px;display:flex;align-items:center;justify-content:center;background:var(--card)}.pv-indicator.on .pv-check{background:var(--teal);border-color:var(--teal);color:#fff}.pv-importance-track{height:4px;border-radius:3px;background:var(--border-light);overflow:hidden;margin-top:4px}.pv-importance-fill{height:100%;background:var(--orange);border-radius:3px}.pv-table-wrap{max-height:430px;overflow:auto;border:1.5px solid var(--border);border-radius:var(--radius-sm)}.pv-table{width:100%;border-collapse:collapse;font-size:12px}.pv-table th{position:sticky;top:0;background:var(--card);color:var(--text-light);text-align:left;padding:8px;border-bottom:1.5px solid var(--border-light)}.pv-table td{padding:8px;border-bottom:1px solid var(--border-light)}@keyframes pv-spin{to{transform:rotate(360deg)}}.pv-spin{animation:pv-spin 1s linear infinite}@media(max-width:920px){.pv-layout{grid-template-columns:1fr}.pv-tabbar{width:100%}.pv-tab{flex:1}}`}</style>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div className="mod-topo" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <Waves size={22} color="var(--orange)" />
@@ -410,7 +402,11 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
       )}
 
       <div className="pv-layout">
-        <Card style={{ padding: 16, position: 'sticky', top: 14, maxHeight: 'calc(100vh - 28px)', overflowY: 'auto' }}>
+        <Card style={{ padding: '20px 18px 0', position: 'sticky', top: 'calc(var(--topo-h, 0px) + 14px)', maxHeight: 'calc(100vh - var(--topo-h, 0px) - 28px)', overflowY: 'auto' }}>
+          <div className="cfg-cab">
+            <div className="cfg-titulo">{mode === 'qxx' ? 'Configurar cálculo' : 'Configurar previsão'}</div>
+            <div className="cfg-sub">{mode === 'qxx' ? 'Escolha o reservatório e o período; o cálculo procura a maior demanda constante atendida em cada garantia.' : 'Escolha o reservatório, o modelo e as variáveis da previsão.'}</div>
+          </div>
           <Field label="Reservatório">
             <div style={{ position: 'relative' }}>
               <Search size={13} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />
@@ -460,10 +456,12 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
                   Vazão de garantia = maior demanda constante atendida com a garantia requerida.
                 </div>
               </div>
-              <button className="pv-btn pv-primary" onClick={runQxx} disabled={loading || !reservatorio} style={{ width: '100%', marginTop: 16, opacity: loading ? 0.75 : 1 }}>
+              <div className="cfg-rodape">
+              <button className="cfg-acao" onClick={runQxx} disabled={loading || !reservatorio} style={{ opacity: loading ? 0.75 : 1 }}>
                 {loading ? <RefreshCw size={14} className="pv-spin" /> : <BarChart3 size={14} />}
-                {loading ? 'Calculando...' : 'Calcular Vazões de Garantia'}
+                {loading ? 'Calculando...' : 'Calcular vazões de garantia'}
               </button>
+              </div>
             </>
           ) : (
             <>
@@ -516,7 +514,7 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
                       <button type="button" onClick={() => {
                         setSelectedIndicators(importancia.indicadores.map(item => item.id))
                         setPrevisao(null)
-                      }} style={{ border: 0, background: 'transparent', color: 'var(--orange-deep)', font: "800 10px 'Sora', sans-serif", cursor: 'pointer' }}>Selecionar todas</button>
+                      }} style={{ border: 0, background: 'transparent', color: 'var(--orange-deep)', font: "800 10px 'Fira Sans', sans-serif", cursor: 'pointer' }}>Selecionar todas</button>
                     </div>
                     <div className="pv-indicator-list">
                       {importancia.indicadores.map(item => {
@@ -550,10 +548,12 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
                 )}
               </div>
 
-              <button className="pv-btn pv-primary" onClick={runKnn} disabled={loading || loadingImportance || !reservatorio || !importancia} style={{ width: '100%', marginTop: 16 }}>
+              <div className="cfg-rodape">
+              <button className="cfg-acao" onClick={runKnn} disabled={loading || loadingImportance || !reservatorio || !importancia}>
                 {loading ? <RefreshCw size={14} className="pv-spin" /> : <BrainCircuit size={14} />}
-                {loading ? 'Calculando...' : `Gerar Previsão ${knn.modelo.toUpperCase()}`}
+                {loading ? 'Calculando...' : `Gerar previsão ${knn.modelo.toUpperCase()}`}
               </button>
+              </div>
             </>
           )}
         </Card>
@@ -576,13 +576,13 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
                   <div style={{ height: 285 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={qxxZoom.data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} {...qxxZoom.props}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--grade)" />
                         <XAxis dataKey="garantia" tick={{ fontSize: 10, fill: 'var(--text-light)' }} unit="%" />
                         <YAxis yAxisId="m3s" tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
-                        <YAxis yAxisId="ls" orientation="right" tick={{ fontSize: 10, fill: 'var(--orange-deep)' }} />
+                        <YAxis yAxisId="ls" orientation="right" tick={{ fontSize: 10, fill: 'var(--serie-2)' }} />
                         <Tooltip content={<ChartTooltip />} />
-                        <Area yAxisId="m3s" dataKey="vazao_m3s" name="Vazão de garantia (m³/s)" stroke="#264fa3" fill="#264fa3" fillOpacity={0.14} strokeWidth={2} dot={false} />
-                        <Line yAxisId="ls" type="monotone" dataKey="vazao_ls" name="Vazão de garantia (L/s)" stroke="#e07b2a" strokeWidth={2} dot={false} />
+                        <Area yAxisId="m3s" dataKey="vazao_m3s" name="Vazão de garantia (m³/s)" stroke="var(--serie-1)" fill="var(--serie-1)" fillOpacity={0.14} strokeWidth={2} dot={false} />
+                        <Line yAxisId="ls" type="monotone" dataKey="vazao_ls" name="Vazão de garantia (L/s)" stroke="var(--serie-2)" strokeWidth={2} dot={false} />
                         {qxxZoom.area}
                       </AreaChart>
                     </ResponsiveContainer>
@@ -671,12 +671,12 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
                   <div style={{ height: 300 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={forecastZoom.data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} {...forecastZoom.props}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--grade)" />
                         <XAxis dataKey="data" tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
                         <YAxis tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
                         <Tooltip content={<ChartTooltip />} />
-                        <Line type="monotone" dataKey="Historico" name="Histórico" stroke="#264fa3" strokeWidth={2} dot={false} />
-                        <Line type="monotone" dataKey="Previsao" name="Previsão" stroke="#e07b2a" strokeWidth={2.5} dot={{ r: 3 }} />
+                        <Line type="monotone" dataKey="Historico" name="Histórico" stroke="var(--serie-1)" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="Previsao" name="Previsão" stroke="var(--serie-2)" strokeWidth={2.5} dot={{ r: 3 }} />
                         {forecastZoom.area}
                       </LineChart>
                     </ResponsiveContainer>
@@ -690,12 +690,12 @@ export default function PrevisaoVazoes({ apiUrl, darkMode = false, mode = 'qxx' 
                     <div style={{ height: 260 }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={validationZoom.data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }} {...validationZoom.props}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--grade)" />
                           <XAxis dataKey="data" tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
                           <YAxis tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
                           <Tooltip content={<ChartTooltip />} />
-                          <Line type="monotone" dataKey="Observado" stroke="#2a9d8f" strokeWidth={2} dot={false} />
-                          <Line type="monotone" dataKey="Previsto" stroke="#e07b2a" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="Observado" stroke="var(--serie-3)" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="Previsto" stroke="var(--serie-2)" strokeWidth={2} dot={false} />
                           {validationZoom.area}
                         </LineChart>
                       </ResponsiveContainer>
