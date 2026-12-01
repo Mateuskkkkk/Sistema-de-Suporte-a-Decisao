@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CloudRain, Droplets, Map as MapaIcone, Moon, SlidersHorizontal, Sun, Waves } from 'lucide-react'
 import Inicio from './Inicio'
 import SimuladorHidrico from './Simulador'
@@ -80,6 +80,24 @@ export default function App() {
     campoSelecionado.current = null
   }
   const liberarSelecao = () => { campoSelecionado.current = null }
+
+  // altura do cabeçalho fixo do módulo ativo, usada pelos painéis que também ficam fixos
+  useEffect(() => {
+    const raiz = document.documentElement
+    let obs = null
+    const medir = () => {
+      const el = document.querySelector('.mod-topo')
+      const fixo = el && getComputedStyle(el).position === 'sticky'
+      raiz.style.setProperty('--topo-h', fixo ? `${el.offsetHeight}px` : '0px')
+    }
+    const quadro = requestAnimationFrame(() => {
+      medir()
+      const el = document.querySelector('.mod-topo')
+      if (el && 'ResizeObserver' in window) { obs = new ResizeObserver(medir); obs.observe(el) }
+    })
+    window.addEventListener('resize', medir)
+    return () => { cancelAnimationFrame(quadro); obs?.disconnect(); window.removeEventListener('resize', medir) }
+  }, [view])
 
   return (
     <div className={`app-shell ${darkMode ? 'app-dark' : ''}`}

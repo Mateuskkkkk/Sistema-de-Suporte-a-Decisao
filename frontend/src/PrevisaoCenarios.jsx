@@ -209,7 +209,7 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
 
   return (
     <div className="pc-layout">
-      <Card style={{ padding: '20px 18px 0', position: 'sticky', top: 14, maxHeight: 'calc(100vh - 28px)', overflowY: 'auto' }}>
+      <Card style={{ padding: '20px 18px 0', position: 'sticky', top: 'calc(var(--topo-h, 0px) + 14px)', maxHeight: 'calc(100vh - var(--topo-h, 0px) - 28px)', overflowY: 'auto' }}>
         <div className="cfg-cab">
           <div className="cfg-titulo">Configurar previsão</div>
           <div className="cfg-sub">Escolha o reservatório, o mês de emissão e os preditores, e gere os cenários da quadra chuvosa.</div>
@@ -362,13 +362,15 @@ export default function PainelPrevisao({ apiUrl, acudeInicial, darkMode = false 
     <div className={`pc-root ${darkMode ? 'pc-dark' : ''}`} style={{ minHeight: 600 }}>
       <style>{ESTILO}</style>
       <div style={{ padding: '18px 26px 48px' }}>
+        <div className="mod-topo">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 4 }}>
           <CloudRain size={22} color="var(--orange)" />
           <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>Cenários de afluência da quadra chuvosa</h2>
         </div>
-        <p style={{ margin: '0 0 14px', color: 'var(--text-light)', fontSize: 11.5 }}>
+        <p style={{ margin: 0, color: 'var(--text-light)', fontSize: 11.5 }}>
           Previsão por reamostragem dos anos com estado climático mais parecido, com a climatologia como referência.
         </p>
+        </div>
         <CenariosKnn apiUrl={apiUrl} acudeInicial={acudeInicial} />
       </div>
     </div>

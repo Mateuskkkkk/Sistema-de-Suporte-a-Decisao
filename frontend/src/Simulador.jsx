@@ -103,7 +103,7 @@ const CSS = `
   .sim-root .sim-invalid { border-color: var(--red) !important; background: var(--red-pale) !important; }
   .sim-erro-campo { font-size: 10px; color: var(--red); margin-top: 3px; font-weight: 600; line-height: 1.3; }
   .sim-layout { padding: 14px 26px 0; display: grid; grid-template-columns: 295px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .sim-config-card { position: sticky; top: 16px; max-height: calc(100vh - 92px); overflow-y: auto; }
+  .sim-config-card { position: sticky; top: calc(var(--topo-h, 0px) + 14px); max-height: calc(100vh - var(--topo-h, 0px) - 92px); overflow-y: auto; }
   .sim-layout.recolhido { grid-template-columns: minmax(0, 1fr); }
   .sim-config-card { counter-reset: passo; }
   .sim-passo { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; color: var(--text); margin: 16px -18px 10px; padding: 14px 18px 0; border-top: 1px solid var(--border); }
@@ -2484,7 +2484,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
       <style>{CSS}</style>
       <style>{CSS_ESCURO}</style>
 
-      <div className="sim-header" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
+      <div className="sim-header mod-topo" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
         <div>
           <div style={{display:'flex',alignItems:'center',gap:9,marginBottom:3}}>
             <Waves size={21} color="var(--orange)" strokeWidth={2}/>

@@ -47,6 +47,10 @@ export const CSS_CONFIG = `
 .cfg-acao:disabled{background:var(--border);color:var(--text-light);cursor:not-allowed}
 .app-dark .cfg-acao:not(:disabled){color:#082f49}
 .app-shell{--campo:#f8fafc}
+/* cabeçalho de cada módulo fixo no topo ao rolar (no computador); a altura vai para --topo-h */
+.mod-topo{position:sticky;top:0;z-index:16;margin:-18px -26px 14px;padding:18px 26px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
+.sim-header.mod-topo{margin:0 0 0;padding:18px 26px 12px}
+@media (max-width:860px){.mod-topo{position:static;border-bottom:0}}
 /* transições curtas: só opacidade e deslocamento, que o navegador anima sem recalcular o layout.
    fill-mode backwards: ao terminar, nenhum transform fica aplicado (não interfere em elementos fixos). */
 @keyframes cfgEntrar{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
