@@ -20,7 +20,7 @@ const NOMES_CONJUNTOS = {
   ambos_quadra: 'Niño 3.4 + gradiente + quadra anterior',
 }
 
-const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#fff;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:10px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Fira Sans',sans-serif;background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff;width:100%}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
+const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:8px;min-height:44px;padding:10px 13px;font:700 13.5px 'Fira Sans',sans-serif;cursor:pointer;background:var(--orange);color:#fff;width:100%;transition:background .18s}.pc-btn:hover:not(:disabled){background:var(--orange-deep)}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
 
 function apiBase(apiUrl) {
   return apiUrl || import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -32,8 +32,8 @@ function Card({ children, style }) {
 
 function Field({ label, children, dica }) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--text-light)', textTransform: 'uppercase' }}>{label}</span>
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span className="cfg-rotulo">{label}</span>
       {children}
       {dica && <span style={{ fontSize: 10.5, color: 'var(--text-light)' }}>{dica}</span>}
     </label>
@@ -41,8 +41,8 @@ function Field({ label, children, dica }) {
 }
 
 const estiloControle = {
-  width: '100%', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-xs)', background: 'var(--card)',
-  color: 'var(--text)', padding: '8px 10px', font: "700 12px 'Fira Sans', sans-serif", outline: 'none',
+  width: '100%', minHeight: 38, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--campo)',
+  color: 'var(--text)', padding: '8px 11px', font: "500 13px 'Fira Sans', sans-serif", outline: 'none',
 }
 
 function Metrica({ rotulo, valor, sub }) {
@@ -209,7 +209,11 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
 
   return (
     <div className="pc-layout">
-      <Card style={{ padding: 16, position: 'sticky', top: 14 }}>
+      <Card style={{ padding: '20px 18px', position: 'sticky', top: 14 }}>
+        <div className="cfg-cab">
+          <div className="cfg-titulo">Configurar previsão</div>
+          <div className="cfg-sub">Escolha o reservatório, o mês de emissão e os preditores, e gere os cenários da quadra chuvosa.</div>
+        </div>
         <Field label="Reservatório">
           <div style={{ position: 'relative' }}>
             <Search size={13} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />

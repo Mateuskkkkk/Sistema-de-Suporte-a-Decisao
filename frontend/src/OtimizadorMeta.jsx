@@ -953,6 +953,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
       <style>{`.opt-side,.opt-side-top,.opt-side-body,.opt-tab,.opt-btn,.opt-label,.opt-period-name,.opt-matrix-title,.opt-perm-table,.opt-section-title,.opt-search-input,.opt-search-item,.opt-side select,.opt-side input[type=number],.opt-matrix input,.opt-run{font-family:'Fira Sans',sans-serif}.opt-input-card{background:transparent!important;border:0!important;border-radius:0!important;padding:0!important}.opt-side-body{gap:18px}.opt-matrix-title{color:var(--text-light);letter-spacing:0}.opt-matrix-labels{gap:4px;margin-bottom:4px}.opt-matrix-labels span{font-family:'Fira Sans',sans-serif;font-weight:800}.opt-demand-input,.opt-side select,.opt-side input[type=number],.opt-matrix input{border-radius:var(--radius-xs)!important}.opt-matrix{gap:4px;border:0!important;border-radius:0!important;background:transparent!important;overflow:visible}.opt-matrix input{background:var(--card);color:var(--text);border:1.5px solid var(--border)!important;box-shadow:none!important;padding:8px 4px}.opt-matrix input:last-child{border-right:1.5px solid var(--border)!important}.sim-root:not(.opt-dark) .opt-side{background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}.sim-root:not(.opt-dark) .opt-side-top,.sim-root:not(.opt-dark) .opt-side-body{background:var(--card);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tabbar{background:var(--card);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tab{background:transparent;color:var(--text-light);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tab.active,.sim-root:not(.opt-dark) .opt-tab-add:hover{background:var(--orange-pale);color:var(--orange-deep)}.sim-root:not(.opt-dark) .opt-search-input,.sim-root:not(.opt-dark) .opt-search-menu{background:var(--card);color:var(--text);border-color:var(--border)}.sim-root:not(.opt-dark) .opt-search-item{color:var(--text)}.sim-root:not(.opt-dark) .opt-search-item:hover{background:var(--orange-pale);color:var(--orange-deep)}.sim-root:not(.opt-dark) .opt-side select,.sim-root:not(.opt-dark) .opt-side input[type=number],.sim-root:not(.opt-dark) .opt-matrix input{background:var(--card);color:var(--text);border-color:var(--border)!important}.sim-root:not(.opt-dark) .opt-ghost{background:var(--card);color:var(--text-mid);border-color:var(--border)}.opt-dark .opt-side select,.opt-dark .opt-side input[type=number],.opt-dark .opt-matrix input{background:var(--campo);color:var(--text);border-color:var(--border)!important}`}</style>
 
       <style>{`.opt-side{position:sticky!important;top:16px!important;height:var(--opt-side-height,calc(100vh - 190px));max-height:var(--opt-side-height,calc(100vh - 190px));display:flex;flex-direction:column;overflow:hidden!important}.opt-side-scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.opt-side-scroll::-webkit-scrollbar{width:8px}.opt-side-scroll::-webkit-scrollbar-thumb{background:var(--border);border:2px solid var(--card);border-radius:8px}.opt-run-dock{flex:none;padding:12px 16px 16px;border-top:1.5px solid var(--border-light);background:var(--card);position:relative;z-index:2}.opt-run-dock .opt-run{margin:0}.opt-band-names{display:flex;flex-direction:column;gap:6px;margin:10px auto 0;width:88%}.opt-band-name-row{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:7px}.opt-band-cor{position:relative;display:block;width:14px;height:14px;border-radius:50%;cursor:pointer;box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--border);transition:transform .15s}.opt-band-cor:hover{transform:scale(1.2)}.opt-band-cor:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--orange-deep)}.opt-band-name-row .opt-band-cor input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0}.opt-band-reset{justify-self:start;background:none;border:0;padding:2px 0;color:var(--orange-deep);font:700 10.5px 'Fira Sans',sans-serif;cursor:pointer;text-decoration:underline}.opt-band-dot{width:8px;height:8px;border-radius:50%;display:block}.opt-band-name-row input{width:100%;min-width:0;border:1.5px solid var(--border);border-radius:var(--radius-xs);background:var(--card);color:var(--text);font:700 11px 'Fira Sans',sans-serif;padding:7px 8px;outline:none}.opt-band-name-row input:focus{border-color:var(--orange-deep);box-shadow:0 0 0 2px var(--orange-pale)}.opt-dark .opt-band-name-row input{background:var(--campo);color:var(--text);border-color:var(--border)}.opt-metodo{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border:1.5px solid var(--border);border-radius:9px;background:var(--bg)}.opt-metodo-btn{border:0;border-radius:6px;background:transparent;color:var(--text-light);font:800 10.5px 'Fira Sans',sans-serif;padding:7px 4px;cursor:pointer}.opt-metodo-btn.active{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 4px rgba(0,0,0,.12)}.opt-metodo-desc{margin:6px 2px 0;font-size:10.5px;line-height:1.4;color:var(--text-light);text-align:center}.opt-pareto-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px}.opt-pareto-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1.5px solid var(--border);border-left:4px solid var(--cor-destaque);border-radius:var(--radius-sm);background:var(--card);color:var(--text);padding:9px 11px;cursor:pointer;font-family:'Fira Sans',sans-serif}.opt-pareto-card:hover:not(:disabled){border-color:var(--cor-destaque)}.opt-pareto-card.active{background:color-mix(in srgb,var(--cor-destaque) 12%,var(--card));border-color:var(--cor-destaque)}.opt-pareto-card:disabled{opacity:.6;cursor:default}.opt-pareto-card.ref{cursor:default;border-style:dashed;border-left-style:solid}.opt-pareto-card-title{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:900;color:var(--cor-destaque)}.opt-pareto-card-text{font-size:10.5px;line-height:1.4;color:var(--text-mid)}.opt-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:4px 0 14px}.opt-metrica{display:flex;flex-direction:column;gap:2px;border:1.5px solid var(--border-light);border-radius:var(--radius-sm);padding:8px 10px}.opt-metrica-rotulo{font-size:9.5px;font-weight:800;text-transform:uppercase;color:var(--text-light)}.opt-metrica strong{font-size:15px;color:var(--text)}.opt-metrica-detalhe{font-size:10px;color:var(--text-light)}.opt-btn:disabled{opacity:.45;cursor:default}@media(min-width:721px){.opt-layout{grid-template-columns:340px minmax(0,1fr)!important}}@media(max-width:720px){.opt-side{position:relative!important;top:0!important;height:auto;max-height:none;overflow:visible!important}.opt-side-scroll{overflow:visible;scrollbar-gutter:auto}}`}</style>
+      <style>{`.opt-side{border:1.5px solid var(--border)!important;border-radius:12px!important;box-shadow:var(--shadow)!important;font-family:'Fira Sans',sans-serif!important;background:var(--card)!important}.opt-side-top{padding:20px 18px 14px!important}.opt-side .opt-label,.opt-side .opt-label.center{display:block;text-align:left!important;text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important;margin:0 0 6px!important}.opt-side-top>div+div{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}.opt-side input:not([type=range]):not([type=checkbox]):not([type=radio]),.opt-side select{min-height:36px;border:1px solid var(--border)!important;border-radius:8px!important;background:var(--campo)!important;color:var(--text)!important;font:500 13px 'Fira Sans',sans-serif!important}.opt-side input:focus,.opt-side select:focus{border-color:var(--orange)!important;box-shadow:0 0 0 3px rgba(3,105,161,.16)!important;outline:none}.opt-side .opt-search{width:100%!important}.opt-side .opt-matrix-title,.opt-side .opt-section-title,.opt-side .opt-period-name{text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important}.opt-side .opt-run{min-height:44px!important;border-radius:8px!important;background:var(--orange)!important;color:#fff!important;font:700 13.5px 'Fira Sans',sans-serif!important;text-transform:none!important;letter-spacing:0!important;box-shadow:none!important}.opt-side .opt-run:hover:not(:disabled){background:var(--orange-deep)!important}.app-dark .opt-side .opt-run{color:#082f49!important}.opt-side .opt-metodo-btn{font:600 12px 'Fira Sans',sans-serif!important;text-transform:none!important}`}</style>
 
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
@@ -989,12 +990,13 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
           <div className="opt-side-scroll">
           <div className="opt-side-top">
             <div>
+              <div className="cfg-cab"><div className="cfg-titulo">Configurar otimização</div><div className="cfg-sub">Escolha o reservatório e o método; as curvas-guia calculadas podem ser enviadas ao simulador.</div></div>
               <label className="opt-label center">Reservatório</label>
               <ReservatorioSearch lista={lista} value={reservatorio} onChange={setReservatorio} />
             </div>
 
             <div>
-              <label className="opt-label">Prob. de Afluência</label>
+              <label className="opt-label">Probabilidade de afluência</label>
               <div className="opt-control-row">
                 <input type="range" min="0.05" max="0.95" step="0.05" value={prob} onChange={e => setProb(Number(e.target.value))} />
                 <input className="opt-mini" type="number" min="0" max="1" step="0.05" value={prob} onChange={e => setProb(Number(e.target.value))} />
@@ -1002,7 +1004,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             </div>
 
             <div>
-              <label className="opt-label center">Método de Otimização</label>
+              <label className="opt-label center">Método de otimização</label>
               <div className="opt-metodo" role="radiogroup" aria-label="Método de otimização">
                 {METODOS.map(m => (
                   <button key={m.id} type="button" role="radio" aria-checked={metodo === m.id}
@@ -1025,7 +1027,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             ) : (
               <>
                 <div>
-                  <label className="opt-label center">Critério da Água Entregue</label>
+                  <label className="opt-label center">Critério da água entregue</label>
                   <div className="opt-metodo" role="radiogroup" aria-label="Critério da água entregue">
                     {CRITERIOS.map(c => (
                       <button key={c.id} type="button" role="radio" aria-checked={criterioEntrega === c.id}
@@ -1062,7 +1064,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             )}
 
             <div>
-              <label className="opt-label">Período de Simulação</label>
+              <label className="opt-label">Período de simulação</label>
               <div className="opt-period-row">
                 <span className="opt-period-name">Início</span>
                 <div className="opt-period-fields">
@@ -1080,14 +1082,14 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             </div>
 
             <div>
-              <label className="opt-label center">Mês Inicial do Ano Hidrológico</label>
+              <label className="opt-label center">Mês inicial do ano hidrológico</label>
               <select className="opt-month opt-hydro-select" value={ninicio} onChange={e => setNinicio(Number(e.target.value))}>
                 {MESES_NOMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
             </div>
 
             <div>
-              <label className="opt-label center">Níveis de Operação</label>
+              <label className="opt-label center">Níveis de operação</label>
               <select className="opt-month opt-hydro-select" value={scenario.quantidadeFaixas} onChange={e => setQuantidadeFaixas(e.target.value)}>
                 {[2, 3, 4].map(quantidade => <option key={quantidade} value={quantidade}>{quantidade} níveis</option>)}
               </select>
@@ -1155,7 +1157,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
 
             {metodo === 'pso' && (
             <div className="opt-input-card">
-              <p className="opt-matrix-title">Garantias Requeridas (%)</p>
+              <p className="opt-matrix-title">Garantias requeridas (%)</p>
               <div className="opt-matrix-labels" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>{labelsAtivos.map((label, i) => <span key={label} style={{ color: coresAtivas[i] }}>{label}</span>)}</div>
               <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
                 {scenario.garantiaReq.map((v, i) => (
@@ -1166,7 +1168,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             )}
 
             <div className="opt-input-card">
-              <p className="opt-matrix-title">Atendimento da Demanda (%)</p>
+              <p className="opt-matrix-title">Atendimento da demanda (%)</p>
               <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
                 {scenario.fracDurb.map((v, i) => (
                   <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))} onChange={e => setArray('fracDurb', i, Number(e.target.value) / 100)} />
@@ -1180,7 +1182,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
           <div className="opt-run-dock">
             <button className="opt-btn opt-run" onClick={handleRun} disabled={loading || !reservatorio} style={{ opacity: loading ? 0.7 : 1 }}>
               {loading ? <RefreshCw size={14} className="opt-spin" /> : <Play size={14} />}
-              {loading ? `Otimizando ${progress}%` : 'Otimizar Cenário'}
+              {loading ? `Otimizando ${progress}%` : 'Otimizar cenário'}
             </button>
           </div>
         </aside>

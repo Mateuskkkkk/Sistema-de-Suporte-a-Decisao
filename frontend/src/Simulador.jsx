@@ -9,7 +9,7 @@ import {
   Plus, Trash2, Database, Calendar, Settings2, Zap, ChevronDown,
   ChevronLeft, ChevronRight, BarChart3, TrendingDown, Droplets,
   Save, Info, Shield, ArrowLeftRight, FileSpreadsheet, BarChart2,
-  Activity, SlidersHorizontal,
+  Activity, SlidersHorizontal, Play,
 } from 'lucide-react'
 import * as XLSX from './utils/planilha'
 import { downloadElementAsPng } from './components/ChartExportMenu'
@@ -70,7 +70,7 @@ const CSS = `
     --yellow: #d4a017; --yellow-pale: #fef3cd;
     --text: #0f172a; --text-mid: #334155; --text-light: #5b6b7d;
     --border: #dbe3ea; --border-light: #edf1f5; --card: #ffffff;
-    --card-2: #ffffff; --campo: #ffffff; --grade: #dbe3ea;
+    --card-2: #ffffff; --campo: #f8fafc; --grade: #dbe3ea;
     --serie-1: #264fa3; --serie-2: #e07b2a; --serie-3: #2a9d8f; --serie-4: #9b2dca;
     --faixa-normal: #2a9d8f; --faixa-alerta: #d4a017; --faixa-seca: #e07b2a; --faixa-severa: #d94040; --faixa-colapso: #7f1d1d;
     --shadow-sm: 0 1px 4px rgba(15,23,42,0.08);
@@ -105,6 +105,10 @@ const CSS = `
   .sim-layout { padding: 14px 26px 0; display: grid; grid-template-columns: 295px minmax(0, 1fr); gap: 16px; align-items: start; }
   .sim-config-card { position: sticky; top: 16px; }
   .sim-layout.recolhido { grid-template-columns: minmax(0, 1fr); }
+  .sim-config-card { counter-reset: passo; }
+  .sim-passo { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; color: var(--text); margin: 16px -18px 10px; padding: 14px 18px 0; border-top: 1px solid var(--border); }
+  .sim-passo::before { counter-increment: passo; content: counter(passo); width: 22px; height: 22px; border-radius: 50%; background: var(--orange-pale); color: var(--orange-deep); font-size: 11.5px; font-weight: 800; display: inline-grid; place-items: center; flex: none; }
+  .sim-passo svg { display: none; }
   .sim-config-wrap { display: contents; }
   .sim-config-wrap.oculto { display: none; }
   .sim-graficos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -211,8 +215,8 @@ function Card({ children, style, className = '' }) {
 
 function Label({ icon: Icon, children }) {
   return (
-    <div style={{ display:'flex', alignItems:'center', gap:7, fontSize:10.5, fontWeight:700, color:'var(--text-light)', textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:7, marginTop:15 }}>
-      {Icon && <Icon size={12} strokeWidth={2.5} />}{children}
+    <div className="sim-passo">
+      {Icon && <Icon size={14} strokeWidth={2.2} aria-hidden="true" />}<span>{children}</span>
     </div>
   )
 }
@@ -223,7 +227,7 @@ function FC({ as='input', children, style, invalid=false, className='', onFocus,
   // exibir "0" antes do novo número.
   const [rascunho, setRascunho] = useState(null)
   const numerico = as !== 'select' && props.type === 'number'
-  const base = { width:'100%', padding:'7px 10px', border:'1.5px solid var(--border)', borderRadius:'var(--radius-xs)', background:'var(--card)', color:'var(--text)', fontSize:12.5, fontFamily:'"Fira Sans", sans-serif', outline:'none', transition:'border-color 0.15s', ...style }
+  const base = { width:'100%', minHeight:36, padding:'7px 10px', border:'1px solid var(--border)', borderRadius:8, background:'var(--campo)', color:'var(--text)', fontSize:13, fontWeight:500, fontFamily:'"Fira Sans", sans-serif', outline:'none', transition:'border-color 0.15s', ...style }
   const onF = e => { e.target.style.borderColor = 'var(--orange)'; onFocus?.(e) }
   const onB = e => { e.target.style.borderColor = 'var(--border)'; if (numerico) setRascunho(null); onBlur?.(e) }
   const onC = e => { if (numerico) setRascunho(e.target.value); onChange?.(e) }
@@ -2139,12 +2143,10 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
   const bloqueado = loading || validacao.temErro && tentouEnviar
 
   return (
-    <Card className="sim-config-card" style={{padding:'18px 14px'}}>
-      <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:8}}>
-        <div>
-          <div style={{fontSize:14.5,fontWeight:800,color:'var(--text)',marginBottom:2}}>Configuração</div>
-          <div style={{fontSize:11,color:'var(--text-light)',marginBottom:10}}>Cenário: <strong style={{color:'var(--orange-deep)'}}>{items[0]?.nome||'Nenhum selecionado'}</strong></div>
-        </div>
+    <Card className="sim-config-card" style={{padding:'20px 18px'}}>
+      <div className="cfg-cab">
+        <div className="cfg-titulo">Configurar simulação</div>
+        <div className="cfg-sub">Siga as etapas e gere a simulação. Açude: <strong>{items[0]?.nome||'nenhum selecionado'}</strong></div>
       </div>
       <div style={{display:'flex',gap:5,flexWrap:'wrap',marginBottom:4}}>
         <button type="button" className="sim-ghost" onClick={salvarConfiguracao} title="Salvar a configuração atual em um arquivo JSON"><Save size={12}/> Salvar</button>
@@ -2182,7 +2184,7 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
         <Plus size={10} style={{marginRight:4}}/> Adicionar Reservatório
       </button>
 
-      <Label icon={Settings2}>Modo de Operação</Label>
+      <Label icon={Settings2}>Modo de operação</Label>
       <div role="radiogroup" aria-label="Modo de operação" style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:5,marginBottom:4}}>
         {['Individual','Série','Paralelo'].map(m=>(
           <button key={m} role="radio" aria-checked={modo===m} aria-disabled={modoLocked&&modo!==m} onClick={()=>!modoLocked&&setModo(m)}
@@ -2203,7 +2205,7 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
         </div>
       )}
 
-      <Label icon={Activity}>Cenário Hidrológico</Label>
+      <Label icon={Activity}>Cenário hidrológico</Label>
       <FC as="select" aria-label="Cenário hidrológico" value={cenarioHidrologico} onChange={e=>setCenarioHidrologico(e.target.value)}>
         {CENARIOS_HIDROLOGICOS.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
       </FC>
@@ -2260,11 +2262,9 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
         </div>
       )}
 
-      <button onClick={submit} disabled={bloqueado} aria-busy={loading}
-        style={{width:'100%',marginTop:16,padding:12,background:bloqueado?'var(--border)':'linear-gradient(135deg,var(--orange),var(--orange-deep))',border:'none',borderRadius:'var(--radius-sm)',color:bloqueado?'var(--text-light)':'#fff',fontSize:13,fontWeight:800,cursor:bloqueado?'not-allowed':'pointer',boxShadow:loading?'none':'0 4px 18px var(--orange-glow)',transition:'all 0.2s',letterSpacing:'0.02em'}}
-        onMouseEnter={e=>{if(!loading)e.currentTarget.style.transform='translateY(-1px)'}}
-        onMouseLeave={e=>e.currentTarget.style.transform='none'}>
-        {loading?'Simulando…':'▶ Gerar Simulação'}
+      <button className="cfg-acao" onClick={submit} disabled={bloqueado} aria-busy={loading} style={{marginTop:18}}>
+        {loading ? <RefreshCw size={15} className="sim-spin" aria-hidden="true"/> : <Play size={15} aria-hidden="true"/>}
+        {loading?'Simulando…':'Gerar simulação'}
       </button>
     </Card>
   )
@@ -2489,7 +2489,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
           <p style={{fontSize:11.5,color:'var(--text-light)',margin:0}}>
             {resultados?.[0]?.reservatorio
               ? <>Cenário: <strong style={{color:'var(--orange-deep)'}}>{resultados[0].reservatorio}</strong> · Série histórica processada.</>
-              : 'Configure os reservatórios e clique em Gerar Simulação.'}
+              : 'Configure os reservatórios e clique em Gerar simulação.'}
             {/* NOVO: badge indicando que há níveis meta customizados ativos */}
             {temPlanoCustom && (
               <span style={{marginLeft:8,fontSize:10,background:'var(--yellow-pale)',color:'var(--yellow)',borderRadius:20,padding:'1px 8px',fontWeight:700,border:'1px solid var(--yellow)'}}>
@@ -2599,7 +2599,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
                   </div>
                   <div style={{textAlign:'center'}}>
                     <div style={{fontSize:14.5,fontWeight:800,color:'var(--text)',marginBottom:5}}>Pronto para simular</div>
-                    <div style={{fontSize:11.5,color:'var(--text-light)',maxWidth:310}}>Configure os reservatórios, período e demandas no painel e clique em <strong>Gerar Simulação</strong>.</div>
+                    <div style={{fontSize:11.5,color:'var(--text-light)',maxWidth:310}}>Configure os reservatórios, período e demandas no painel e clique em <strong>Gerar simulação</strong>.</div>
                   </div>
                 </Card>
               )}

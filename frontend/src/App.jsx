@@ -6,7 +6,7 @@ import OtimizadorMeta from './OtimizadorMeta'
 import PrevisaoVazoes from './PrevisaoVazoes'
 import PainelPrevisao from './PrevisaoCenarios'
 import ChartExportMenu from './components/ChartExportMenu'
-import { VARS_ESCURO } from './tema'
+import { CSS_CONFIG, VARS_ESCURO } from './tema'
 
 // Módulos da barra lateral, na ordem de uso.
 const MODULOS = [
@@ -85,7 +85,7 @@ export default function App() {
   return (
     <div className={`app-shell ${darkMode ? 'app-dark' : ''}`}
       onFocus={selecionarAoFocar} onMouseUp={manterSelecao} onKeyDown={liberarSelecao} onBlur={liberarSelecao}>
-      <style>{ESTILO_APP}</style>
+      <style>{ESTILO_APP + CSS_CONFIG}</style>
       <aside className="app-lateral" aria-label="Navegação principal">
         <div className="app-marca">
           <span className="brand-icon">

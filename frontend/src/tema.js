@@ -31,3 +31,20 @@ ${raiz} option{background:var(--card);color:var(--text)}
 ${raiz} .recharts-default-tooltip{background:var(--card-2)!important;border-color:var(--border)!important;color:var(--text)!important;box-shadow:var(--shadow)}
 ${raiz} ::-webkit-scrollbar-thumb{background:#33445c}`
 }
+
+// Painéis de configuração: aparência comum às abas (cabeçalho, rótulos,
+// campos e botão principal). Injetado uma vez pelo App.
+export const CSS_CONFIG = `
+.cfg-cab{margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.cfg-titulo{font-size:15.5px;font-weight:800;color:var(--text)}
+.cfg-sub{font-size:11.5px;color:var(--text-light);margin-top:3px;line-height:1.45}
+.cfg-sub strong{color:var(--orange-deep)}
+.cfg-rotulo{font-size:12px;font-weight:600;color:var(--text-mid);letter-spacing:0;text-transform:none}
+.cfg-campo{width:100%;min-height:38px;border:1px solid var(--border);border-radius:8px;background:var(--campo);color:var(--text);padding:8px 11px;font:500 13px 'Fira Sans',sans-serif;outline:none;transition:border-color .15s,box-shadow .15s}
+.cfg-campo:focus{border-color:var(--orange);box-shadow:0 0 0 3px rgba(3,105,161,.16)}
+.cfg-acao{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;border:0;border-radius:8px;background:var(--orange);color:#fff;font:700 13.5px 'Fira Sans',sans-serif;cursor:pointer;transition:background .18s}
+.cfg-acao:hover:not(:disabled){background:var(--orange-deep)}
+.cfg-acao:disabled{background:var(--border);color:var(--text-light);cursor:not-allowed}
+.app-dark .cfg-acao:not(:disabled){color:#082f49}
+.app-shell{--campo:#f8fafc}
+`
