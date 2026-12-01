@@ -1,17 +1,17 @@
 // Cores do modo escuro, compartilhadas por todas as telas.
 //
-// Em vez de preto puro, o fundo usa camadas de grafite quente: página, cartão e
+// Em vez de preto puro, o fundo usa camadas de azul-ardósia: página, cartão e
 // campos têm tons próprios, o que separa as áreas sem depender de bordas fortes.
 // As cores das séries dos gráficos foram escolhidas para fundo escuro: são
 // distinguíveis entre si (inclusive com daltonismo) e têm contraste ≥ 3:1 sobre
 // o cartão. Os estados de seca mantêm o significado do modo claro.
 export const VARS_ESCURO = [
   'color-scheme:dark',
-  '--bg:#14110f', '--card:#1c1815', '--card-2:#241f1b', '--campo:#16130f',
-  '--text:#f4eee7', '--text-mid:#d6c8b9', '--text-light:#a89888',
-  '--border:#3a3029', '--border-light:#2a231e', '--grade:#2e2722',
-  '--orange:#ef8a3e', '--orange-light:#f5a65e', '--orange-deep:#ffa863',
-  '--orange-pale:#3a2616', '--orange-glow:rgba(239,138,62,.24)',
+  '--bg:#0b1220', '--card:#111a2b', '--card-2:#172236', '--campo:#0e1626',
+  '--text:#e6edf5', '--text-mid:#c3cfdc', '--text-light:#93a4b8',
+  '--border:#26344a', '--border-light:#1b2638', '--grade:#223047',
+  '--orange:#38bdf8', '--orange-light:#7dd3fc', '--orange-deep:#7dd3fc',
+  '--orange-pale:#0c2a40', '--orange-glow:rgba(56,189,248,.22)',
   '--teal:#35bfa9', '--teal-pale:#12302b',
   '--blue:#71a9f2', '--blue-light:#93bdf5', '--blue-pale:#172840',
   '--red:#f07170', '--red-pale:#3b1c1c',
@@ -26,8 +26,8 @@ export const VARS_ESCURO = [
 export function cssEscuro(raiz) {
   return `${raiz}{${VARS_ESCURO}}
 ${raiz} input,${raiz} select,${raiz} textarea{background:var(--campo)!important;color:var(--text)!important;border-color:var(--border)!important}
-${raiz} input::placeholder{color:#7d7064}
+${raiz} input::placeholder{color:#7c8aa0}
 ${raiz} option{background:var(--card);color:var(--text)}
 ${raiz} .recharts-default-tooltip{background:var(--card-2)!important;border-color:var(--border)!important;color:var(--text)!important;box-shadow:var(--shadow)}
-${raiz} ::-webkit-scrollbar-thumb{background:#4a3f36}`
+${raiz} ::-webkit-scrollbar-thumb{background:#33445c}`
 }

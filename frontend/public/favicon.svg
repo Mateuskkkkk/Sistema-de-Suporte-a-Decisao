@@ -6,7 +6,7 @@
       <use href="#drop"/>
     </clipPath>
   </defs>
-  <g fill="#F97316">
+  <g fill="#0369A1">
     <circle cx="32" cy="32" r="23.5"/>
     <path d="M28 2.5H36L38.2 13.2H25.8L28 2.5Z"/>
     <path d="M28 2.5H36L38.2 13.2H25.8L28 2.5Z" transform="rotate(30 32 32)"/>
@@ -21,10 +21,10 @@
     <path d="M28 2.5H36L38.2 13.2H25.8L28 2.5Z" transform="rotate(300 32 32)"/>
     <path d="M28 2.5H36L38.2 13.2H25.8L28 2.5Z" transform="rotate(330 32 32)"/>
   </g>
-  <circle cx="32" cy="32" r="16.5" fill="#FFF7ED"/>
+  <circle cx="32" cy="32" r="16.5" fill="#F0F9FF"/>
   <use href="#drop" fill="#2A9D8F"/>
   <g clip-path="url(#drop-clip)">
-    <path d="M25.4 37.4C27.8 36 30.1 36 32.5 37.4C34.9 38.8 37.1 38.8 39.1 37.4" stroke="#FFF7ED" stroke-width="3.2" stroke-linecap="round"/>
-    <path d="M26.8 42.8C28.8 41.7 30.6 41.7 32.6 42.8C34.6 43.9 36.4 43.9 38 42.8" stroke="#FFF7ED" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M25.4 37.4C27.8 36 30.1 36 32.5 37.4C34.9 38.8 37.1 38.8 39.1 37.4" stroke="#F0F9FF" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M26.8 42.8C28.8 41.7 30.6 41.7 32.6 42.8C34.6 43.9 36.4 43.9 38 42.8" stroke="#F0F9FF" stroke-width="3.2" stroke-linecap="round"/>
   </g>
 </svg>

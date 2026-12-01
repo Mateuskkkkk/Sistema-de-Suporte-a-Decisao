@@ -20,7 +20,7 @@ const NOMES_CONJUNTOS = {
   ambos_quadra: 'Niño 3.4 + gradiente + quadra anterior',
 }
 
-const ESTILO = `.pc-root{--grade:#ecdcc8;--card-2:#fff;--campo:#fff;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#fdf6ee;--orange:#e07b2a;--orange-pale:#fdebd3;--orange-deep:#c46318;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#1e1208;--text-mid:#5a3c24;--text-light:#9a7055;--border:#ecdcc8;--border-light:#f5ebe0;--card:#fff;--shadow:0 2px 16px rgba(150,90,40,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Sora',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:10px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Sora',sans-serif;background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff;width:100%}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
+const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#fff;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:10px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Fira Sans',sans-serif;background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff;width:100%}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
 
 function apiBase(apiUrl) {
   return apiUrl || import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -42,7 +42,7 @@ function Field({ label, children, dica }) {
 
 const estiloControle = {
   width: '100%', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-xs)', background: 'var(--card)',
-  color: 'var(--text)', padding: '8px 10px', font: "700 12px 'Sora', sans-serif", outline: 'none',
+  color: 'var(--text)', padding: '8px 10px', font: "700 12px 'Fira Sans', sans-serif", outline: 'none',
 }
 
 function Metrica({ rotulo, valor, sub }) {
@@ -64,7 +64,7 @@ function Dica({ active, payload, label }) {
   const d = payload[0].payload
   const linha = (nome, v, cor) => (
     <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
-      <span style={{ color: cor, fontWeight: 800 }}>{nome}</span><span style={{ fontFamily: 'JetBrains Mono' }}>{fmt(v, 2)}</span>
+      <span style={{ color: cor, fontWeight: 800 }}>{nome}</span><span style={{ fontFamily: 'Fira Code' }}>{fmt(v, 2)}</span>
     </div>
   )
   return (
@@ -299,9 +299,9 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
                     <Tooltip content={<Dica />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Area type="linear" dataKey="climFaixa" name="Climatologia P10–P90" stroke="none" fill="var(--blue)" fillOpacity={0.12} isAnimationActive={false} />
-                    <Area type="linear" dataKey="faixa" name="Previsão P10–P90" stroke="none" fill="var(--orange)" fillOpacity={0.28} isAnimationActive={false} />
+                    <Area type="linear" dataKey="faixa" name="Previsão P10–P90" stroke="none" fill="var(--serie-2)" fillOpacity={0.28} isAnimationActive={false} />
                     <Line type="linear" dataKey="climMediana" name="Climatologia mediana" stroke="var(--blue)" strokeDasharray="5 4" strokeWidth={1.8} dot={false} isAnimationActive={false} />
-                    <Line type="linear" dataKey="mediana" name="Previsão mediana" stroke="var(--orange-deep)" strokeWidth={2.4} dot={{ r: 2.5 }} isAnimationActive={false} />
+                    <Line type="linear" dataKey="mediana" name="Previsão mediana" stroke="var(--serie-2)" strokeWidth={2.4} dot={{ r: 2.5 }} isAnimationActive={false} />
                     {resultado.observado && <Line type="linear" dataKey="observado" name="Observado" stroke="var(--teal)" strokeWidth={2} dot={{ r: 2.5 }} isAnimationActive={false} />}
                   </ComposedChart>
                 </ResponsiveContainer>

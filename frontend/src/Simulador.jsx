@@ -62,28 +62,28 @@ const CSS_ESCURO = cssEscuro('.sim-root.app-dark') + `
 const CSS = `
   .sim-root *, .sim-root *::before, .sim-root *::after { box-sizing: border-box; }
   .sim-root {
-    --bg: #fdf6ee; --orange: #e07b2a; --orange-light: #f5a654;
-    --orange-pale: #fdebd3; --orange-deep: #c46318; --orange-glow: rgba(224,123,42,0.18);
+    --bg: #f4f7fa; --orange: #0369a1; --orange-light: #7dd3fc;
+    --orange-pale: #e0f2fe; --orange-deep: #075985; --orange-glow: rgba(3,105,161,0.18);
     --teal: #2a9d8f; --teal-pale: #d4f5ef;
     --blue: #264fa3; --blue-light: #4a7cc7; --blue-pale: #dde8f8;
     --red: #d94040; --red-pale: #fde8e8;
     --yellow: #d4a017; --yellow-pale: #fef3cd;
-    --text: #1e1208; --text-mid: #5a3c24; --text-light: #855f40;
-    --border: #ecdcc8; --border-light: #f5ebe0; --card: #ffffff;
-    --card-2: #ffffff; --campo: #ffffff; --grade: #ecdcc8;
+    --text: #0f172a; --text-mid: #334155; --text-light: #5b6b7d;
+    --border: #dbe3ea; --border-light: #edf1f5; --card: #ffffff;
+    --card-2: #ffffff; --campo: #ffffff; --grade: #dbe3ea;
     --serie-1: #264fa3; --serie-2: #e07b2a; --serie-3: #2a9d8f; --serie-4: #9b2dca;
     --faixa-normal: #2a9d8f; --faixa-alerta: #d4a017; --faixa-seca: #e07b2a; --faixa-severa: #d94040; --faixa-colapso: #7f1d1d;
-    --shadow-sm: 0 1px 4px rgba(150,90,40,0.08);
-    --shadow: 0 2px 16px rgba(150,90,40,0.10);
-    --radius: 14px; --radius-sm: 9px; --radius-xs: 6px;
-    font-family: 'Sora', sans-serif;
+    --shadow-sm: 0 1px 4px rgba(15,23,42,0.08);
+    --shadow: 0 2px 16px rgba(15,23,42,0.10);
+    --radius: 10px; --radius-sm: 8px; --radius-xs: 6px;
+    font-family: 'Fira Sans', sans-serif;
     background: var(--bg); color: var(--text);
     -webkit-font-smoothing: antialiased;
   }
   .sim-root ::-webkit-scrollbar { width: 5px; height: 5px; }
   .sim-root ::-webkit-scrollbar-track { background: var(--bg); }
   .sim-root ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
-  .sim-root input, .sim-root select, .sim-root textarea, .sim-root button { font-family: 'Sora', sans-serif; }
+  .sim-root input, .sim-root select, .sim-root textarea, .sim-root button { font-family: 'Fira Sans', sans-serif; }
   @keyframes sim-fade { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
   @keyframes sim-spin  { to { transform: rotate(360deg); } }
   .sim-fade { animation: sim-fade 0.35s ease both; }
@@ -94,7 +94,7 @@ const CSS = `
   .sim-tab.off:hover { background:var(--orange-pale); color:var(--orange); }
   .sim-ghost { display:flex; align-items:center; gap:6px; background:none; border:1.5px solid var(--border); border-radius:var(--radius-xs); padding:6px 12px; font-size:11.5px; font-weight:600; color:var(--text-mid); cursor:pointer; transition:all 0.15s; }
   .sim-ghost:hover { border-color:var(--orange); color:var(--orange); }
-  .sim-plano-inp { width:100%; border:1.5px solid transparent; border-radius:4px; background:transparent; text-align:center; font-size:11px; font-family:'Sora',sans-serif; color:var(--text); padding:3px 2px; transition:all 0.15s; outline:none; }
+  .sim-plano-inp { width:100%; border:1.5px solid transparent; border-radius:4px; background:transparent; text-align:center; font-size:11px; font-family:'Fira Sans',sans-serif; color:var(--text); padding:3px 2px; transition:all 0.15s; outline:none; }
   .sim-plano-inp:focus { border-color:var(--orange); background:var(--orange-pale); }
   .sim-tr:hover td { background: var(--orange-pale) !important; }
   .sim-root button:focus-visible, .sim-root input:focus-visible, .sim-root select:focus-visible {
@@ -207,7 +207,7 @@ function FC({ as='input', children, style, invalid=false, className='', onFocus,
   // exibir "0" antes do novo número.
   const [rascunho, setRascunho] = useState(null)
   const numerico = as !== 'select' && props.type === 'number'
-  const base = { width:'100%', padding:'7px 10px', border:'1.5px solid var(--border)', borderRadius:'var(--radius-xs)', background:'var(--card)', color:'var(--text)', fontSize:12.5, fontFamily:'Sora, sans-serif', outline:'none', transition:'border-color 0.15s', ...style }
+  const base = { width:'100%', padding:'7px 10px', border:'1.5px solid var(--border)', borderRadius:'var(--radius-xs)', background:'var(--card)', color:'var(--text)', fontSize:12.5, fontFamily:'"Fira Sans", sans-serif', outline:'none', transition:'border-color 0.15s', ...style }
   const onF = e => { e.target.style.borderColor = 'var(--orange)'; onFocus?.(e) }
   const onB = e => { e.target.style.borderColor = 'var(--border)'; if (numerico) setRascunho(null); onBlur?.(e) }
   const onC = e => { if (numerico) setRascunho(e.target.value); onChange?.(e) }
@@ -262,7 +262,7 @@ const CTip = ({ active, payload, label }) => {
         <div key={i} style={{ display:'flex', gap:7, alignItems:'center', marginBottom:2 }}>
           <div style={{ width:7, height:7, borderRadius:'50%', background:p.color }} />
           <span style={{ color:'var(--text-mid)' }}>{p.name}:</span>
-          <span style={{ fontWeight:600, fontFamily:'JetBrains Mono', color:'var(--text)' }}>{typeof p.value==='number'?p.value.toFixed(2):p.value}</span>
+          <span style={{ fontWeight:600, fontFamily:'Fira Code', color:'var(--text)' }}>{typeof p.value==='number'?p.value.toFixed(2):p.value}</span>
         </div>
       ))}
     </div>
@@ -280,7 +280,7 @@ function MCard({ label, value, sub, variant='default', icon:Icon }) {
         <div style={{ fontSize:9.5, fontWeight:700, color:'var(--text-light)', textTransform:'uppercase', letterSpacing:'0.06em' }}>{label}</div>
         {Icon && <div style={{ width:24, height:24, borderRadius:6, background:C.b, display:'flex', alignItems:'center', justifyContent:'center' }}><Icon size={12} color={C.a} strokeWidth={2.5} /></div>}
       </div>
-      <div style={{ fontSize:24, fontWeight:800, color:C.t, fontFamily:'JetBrains Mono', lineHeight:1, marginBottom:4 }}>{value}</div>
+      <div style={{ fontSize:24, fontWeight:800, color:C.t, fontFamily:'Fira Code', lineHeight:1, marginBottom:4 }}>{value}</div>
       <div style={{ fontSize:10.5, color:'var(--text-light)', lineHeight:1.4 }}>{sub}</div>
     </div>
   )
@@ -351,7 +351,7 @@ function MetricsRow({ resultados, modo }) {
             {ok?<CheckCircle2 size={12} color="var(--teal)"/>:<AlertCircle size={12} color="var(--red)"/>}
           </div>
         </div>
-        <div style={{ fontSize:24, fontWeight:800, color:ok?'var(--teal)':'var(--red)', fontFamily:'JetBrains Mono', lineHeight:1, marginBottom:4 }}>{freq}%</div>
+        <div style={{ fontSize:24, fontWeight:800, color:ok?'var(--teal)':'var(--red)', fontFamily:'Fira Code', lineHeight:1, marginBottom:4 }}>{freq}%</div>
         <div style={{ fontSize:10.5, color:'var(--text-light)' }}>{ok?'✓ Sistema 100% abastecido':`${falhasSist} mês(es) em ${totalMeses}${multi ? ' com falha em ao menos 1 reservatório' : ''}`}</div>
         {multi && <div style={{ fontSize:10.5, color:'var(--text-light)', marginTop:2 }}>{`Falha sistêmica (todos): ${falhasTodas} mês(es)`}</div>}
       </div>
@@ -388,7 +388,7 @@ function MesesAbastecidos({ resultados, modo, params }) {
             <div key={i} style={{ background:'var(--bg)', border:'1.5px solid var(--border)', borderRadius:'var(--radius-sm)', padding:'12px 14px' }}>
               <div style={{ fontSize:11, fontWeight:700, color:'var(--text-mid)', marginBottom:6, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{r.reservatorio}</div>
               <div style={{ display:'flex', alignItems:'baseline', gap:5, marginBottom:6 }}>
-                <span style={{ fontSize:22, fontWeight:800, color:cor, fontFamily:'JetBrains Mono' }}>{atend}</span>
+                <span style={{ fontSize:22, fontWeight:800, color:cor, fontFamily:'Fira Code' }}>{atend}</span>
                 <span style={{ fontSize:11, color:'var(--text-light)' }}>
                   {isParalelo ? `/ ${base} meses c/ responsabilidade` : `/ ${totalSist} meses`}
                 </span>
@@ -448,13 +448,13 @@ function FailureDetail({ resultados }) {
           {falhas.map((f,i) => (
             <div key={i} style={{ background:'var(--red-pale)', borderRadius:'var(--radius-xs)', padding:'8px 12px', display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, flexWrap:'wrap' }}>
               <div style={{ display:'flex', alignItems:'center', gap:7 }}>
-                <div style={{ background:'var(--red)', color:'#fff', borderRadius:5, padding:'1px 7px', fontSize:10, fontWeight:700, fontFamily:'JetBrains Mono' }}>{f.data}</div>
+                <div style={{ background:'var(--red)', color:'#fff', borderRadius:5, padding:'1px 7px', fontSize:10, fontWeight:700, fontFamily:'Fira Code' }}>{f.data}</div>
                 <span style={{ fontSize:11.5, fontWeight:700, color:'var(--red)' }}>{f.reservatorio}</span>
               </div>
               <div style={{ display:'flex', gap:10, fontSize:10.5, color:'var(--text-mid)', flexWrap:'wrap' }}>
-                <span>Vol: <strong style={{ fontFamily:'JetBrains Mono' }}>{f.volIni} hm³</strong></span>
-                <span>Sol.: <strong style={{ fontFamily:'JetBrains Mono' }}>{f.demSol}</strong></span>
-                <span>At.: <strong style={{ fontFamily:'JetBrains Mono', color:'var(--red)' }}>{f.demAt}</strong></span>
+                <span>Vol: <strong style={{ fontFamily:'Fira Code' }}>{f.volIni} hm³</strong></span>
+                <span>Sol.: <strong style={{ fontFamily:'Fira Code' }}>{f.demSol}</strong></span>
+                <span>At.: <strong style={{ fontFamily:'Fira Code', color:'var(--red)' }}>{f.demAt}</strong></span>
                 {parseFloat(f.rac)>0 && <span>Rac: <strong>{f.rac}%</strong></span>}
                 <span style={{ background:'rgba(217,64,64,0.1)', borderRadius:4, padding:'1px 5px', fontSize:10, fontWeight:600, color:'var(--red)' }}>{f.modo}</span>
               </div>
@@ -885,7 +885,7 @@ function VazoesDetail({ resultados, modo }) {
               {resultados.map((res,i)=>[
                 <Bar key={`af${i}`} dataKey={`Afluência(${res.reservatorio})`} fill="var(--teal)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
                 <Bar key={`da${i}`} dataKey={`Demanda Atendida(${res.reservatorio})`} fill="var(--yellow)" fillOpacity={0.7} radius={[3,3,0,0]}/>,
-                <Bar key={`ev${i}`} dataKey={`Evap.(${res.reservatorio})`} fill="var(--orange)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
+                <Bar key={`ev${i}`} dataKey={`Evap.(${res.reservatorio})`} fill="var(--serie-2)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
               ])}
               {balZoom.area}
             </BarChart>
@@ -925,7 +925,7 @@ function VazoesDetail({ resultados, modo }) {
                       if(c.key==='Data'){col='var(--text)';fw=600}
                       if(c.key==='Vazão (m³/s)'){col='var(--blue-light)';fw=600}
                       return (
-                        <td key={c.key} style={{ padding:'6px 10px', textAlign:c.align||'right', borderBottom:'1px solid var(--border-light)', fontFamily:c.mono?'JetBrains Mono':'Sora', color:col, fontWeight:fw, whiteSpace:'nowrap' }}>
+                        <td key={c.key} style={{ padding:'6px 10px', textAlign:c.align||'right', borderBottom:'1px solid var(--border-light)', fontFamily:c.mono?'Fira Code':'Fira Sans', color:col, fontWeight:fw, whiteSpace:'nowrap' }}>
                           {c.key==='Falha'
                             ? <span style={{ display:'inline-flex', padding:'1px 6px', borderRadius:20, background:val==='Sim'?'var(--red-pale)':'var(--teal-pale)', fontSize:10 }}>{val==='Sim'?'✗ Sim':'✓ Não'}</span>
                             : c.key==='Modo Operação'
@@ -1058,12 +1058,12 @@ function GarantiaAnalise({ resultados, modo, vazaoConjunta, params }) {
             </thead>
             <tbody>
               {resumo.map((row,i)=>(
-                <tr key={i} className="sim-tr" style={{ background:row.vazao==='FALHA'?'var(--red-pale)':i%2===0?'transparent':'rgba(236,220,200,0.15)' }}>
-                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono', fontWeight:row.vazao==='FALHA'?700:400, color:row.vazao==='FALHA'?'var(--red)':'var(--text)' }}>{row.vazao==='FALHA'?'FALHA':parseFloat(row.vazao).toFixed(3)}</td>
-                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono', color:row.vazao==='FALHA'?'var(--red)':'var(--teal)', fontWeight:600 }}>{row.vazao==='FALHA'?'0.00%':`${row.atendimento}%`}</td>
-                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono' }}>{row.perm}</td>
-                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono' }}>{row.freq}%</td>
-                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono', color:row.garantia==='-'?'var(--text-light)':'var(--blue)', fontWeight:row.garantia==='-'?400:600 }}>{row.garantia === '-' ? '—' : `${row.garantia}%`}</td>
+                <tr key={i} className="sim-tr" style={{ background:row.vazao==='FALHA'?'var(--red-pale)':i%2===0?'transparent':'rgba(203,213,225,0.15)' }}>
+                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code', fontWeight:row.vazao==='FALHA'?700:400, color:row.vazao==='FALHA'?'var(--red)':'var(--text)' }}>{row.vazao==='FALHA'?'FALHA':parseFloat(row.vazao).toFixed(3)}</td>
+                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code', color:row.vazao==='FALHA'?'var(--red)':'var(--teal)', fontWeight:600 }}>{row.vazao==='FALHA'?'0.00%':`${row.atendimento}%`}</td>
+                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code' }}>{row.perm}</td>
+                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code' }}>{row.freq}%</td>
+                  <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code', color:row.garantia==='-'?'var(--text-light)':'var(--blue)', fontWeight:row.garantia==='-'?400:600 }}>{row.garantia === '-' ? '—' : `${row.garantia}%`}</td>
                 </tr>
               ))}
             </tbody>
@@ -1122,7 +1122,7 @@ function GarantiaAnalise({ resultados, modo, vazaoConjunta, params }) {
             <div style={{ padding:'11px 16px', background:'var(--bg)', borderBottom:'1.5px solid var(--border)', display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:6 }}>
               <div>
                 <span style={{ fontSize:13, fontWeight:800, color:'var(--text)' }}>{r.reservatorio}</span>
-                <span style={{ fontSize:11, color:'var(--text-light)', marginLeft:10 }}>Demanda Total: <strong style={{ fontFamily:'JetBrains Mono' }}>{demTot.toFixed(3)} m³/s</strong></span>
+                <span style={{ fontSize:11, color:'var(--text-light)', marginLeft:10 }}>Demanda Total: <strong style={{ fontFamily:'Fira Code' }}>{demTot.toFixed(3)} m³/s</strong></span>
               </div>
               <div style={{ display:'flex', alignItems:'center', gap:7, flexWrap:'wrap' }}>
                 {demConj>0 && (
@@ -1146,13 +1146,13 @@ function GarantiaAnalise({ resultados, modo, vazaoConjunta, params }) {
                 </thead>
                 <tbody>
                   {tabelaRes.map((row,i)=>(
-                    <tr key={i} className="sim-tr" style={{ background:row.faixa.includes('FALHA')?'var(--red-pale)':i%2===0?'transparent':'rgba(236,220,200,0.15)' }}>
+                    <tr key={i} className="sim-tr" style={{ background:row.faixa.includes('FALHA')?'var(--red-pale)':i%2===0?'transparent':'rgba(203,213,225,0.15)' }}>
                       <td style={{ padding:'6px 12px', textAlign:'left', borderBottom:'1px solid var(--border-light)', fontWeight:600, color:row.faixa.includes('FALHA')?'var(--red)':'var(--text-mid)' }}>{row.faixa}</td>
-                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono', color:row.rac==='FALHA'?'var(--red)':parseFloat(row.rac)>0?'var(--yellow)':'var(--teal)' }}>{row.rac==='FALHA'?'—':`${row.rac}%`}</td>
-                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono' }}>{row.vazAlvo}</td>
-                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono', fontWeight:600 }}>{row.count}</td>
-                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono' }}>{row.freq}%</td>
-                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'JetBrains Mono', color:row.garantia==='-'?'var(--text-light)':'var(--blue)', fontWeight:row.garantia==='-'?400:700 }}>{row.garantia==='-'?'—':`${row.garantia}%`}</td>
+                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code', color:row.rac==='FALHA'?'var(--red)':parseFloat(row.rac)>0?'var(--yellow)':'var(--teal)' }}>{row.rac==='FALHA'?'—':`${row.rac}%`}</td>
+                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code' }}>{row.vazAlvo}</td>
+                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code', fontWeight:600 }}>{row.count}</td>
+                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code' }}>{row.freq}%</td>
+                      <td style={{ padding:'6px 12px', textAlign:'right', borderBottom:'1px solid var(--border-light)', fontFamily:'Fira Code', color:row.garantia==='-'?'var(--text-light)':'var(--blue)', fontWeight:row.garantia==='-'?400:700 }}>{row.garantia==='-'?'—':`${row.garantia}%`}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1218,7 +1218,7 @@ function ResultsTable({ resultados, modo }) {
                       if(c.key==='Racionamento (%)'&&rac){col='var(--yellow)';fw=600}
                       if(c.key==='Data'){col='var(--text)';fw=600}
                       return(
-                        <td key={c.key} style={{padding:'6px 10px',textAlign:c.align||'right',borderBottom:'1px solid var(--border-light)',fontFamily:c.mono?'JetBrains Mono':'Sora',color:col,fontWeight:fw,whiteSpace:'nowrap'}}>
+                        <td key={c.key} style={{padding:'6px 10px',textAlign:c.align||'right',borderBottom:'1px solid var(--border-light)',fontFamily:c.mono?'Fira Code':'Fira Sans',color:col,fontWeight:fw,whiteSpace:'nowrap'}}>
                           {c.key==='Falha'?<span style={{display:'inline-flex',padding:'1px 6px',borderRadius:20,background:v==='Sim'?'var(--red-pale)':'var(--teal-pale)',fontSize:10}}>{v==='Sim'?'✗ Sim':'✓ Não'}</span>
                           :c.key==='Modo Operação'?<span style={{display:'inline-flex',padding:'1px 6px',borderRadius:20,background:v==='Normal'?'var(--blue-pale)':v?.includes('FALHA')?'var(--red-pale)':'var(--yellow-pale)',color:v==='Normal'?'var(--blue)':v?.includes('FALHA')?'var(--red)':'var(--yellow)',fontSize:10,fontWeight:600}}>{v}</span>
                           :v}
@@ -1248,7 +1248,7 @@ function ResultsTable({ resultados, modo }) {
 const PGPS_PERMANENCIAS = [
   {estado:'Normal',meta:90,color:'var(--teal)'},
   {estado:'Alerta',meta:5,color:'var(--yellow)'},
-  {estado:'Seca',meta:3,color:'var(--orange)'},
+  {estado:'Seca',meta:3,color:'var(--faixa-seca)'},
   {estado:'Seca Severa',meta:2,color:'var(--red)'},
 ]
 
@@ -1281,7 +1281,7 @@ function PgpsValidation({ resultados }) {
               <td style={{padding:'8px 12px',fontWeight:700,color:item.color}}>{item.estado}</td>
               <td style={{padding:'8px 12px',textAlign:'right'}}>{item.meta.toFixed(1)}%</td>
               <td style={{padding:'8px 12px',textAlign:'right',fontWeight:700}}>{obtida.toFixed(2)}%</td>
-              <td style={{padding:'8px 12px',textAlign:'right',fontFamily:'JetBrains Mono, monospace'}}>{meses}</td>
+              <td style={{padding:'8px 12px',textAlign:'right',fontFamily:'Fira Code, monospace'}}>{meses}</td>
               <td style={{padding:'8px 12px',textAlign:'right',color:Math.abs(diferenca)<=0.5?'var(--teal)':'var(--text-mid)'}}>{diferenca>=0?'+':''}{diferenca.toFixed(2)} p.p.</td>
             </tr>
           })}</tbody>
@@ -1392,7 +1392,7 @@ function PlanoSecasPanel({ api, reservatorios, onFaixasChange, faixasSessao, onO
               </div>
             )}
             <div style={{fontSize:11,color:'var(--text-light)',marginTop:4}}>
-              <strong>{reservatorio.nome}</strong> · Cod: <span style={{fontFamily:'JetBrains Mono'}}>{reservatorio.cod}</span>
+              <strong>{reservatorio.nome}</strong> · Cod: <span style={{fontFamily:'Fira Code'}}>{reservatorio.cod}</span>
             </div>
           </div>
 
@@ -1441,9 +1441,9 @@ function PlanoSecasPanel({ api, reservatorios, onFaixasChange, faixasSessao, onO
                 {faixas.map((f,i)=>{
                   const c=FAIXAS_COR[f.Faixa]||{bg:'var(--border-light)',t:'var(--text-mid)'}
                   return(
-                    <tr key={i} style={{background:i%2===0?'transparent':'rgba(236,220,200,0.12)'}}>
+                    <tr key={i} style={{background:i%2===0?'transparent':'rgba(203,213,225,0.12)'}}>
                       <td style={{padding:'6px 8px',borderBottom:'1px solid var(--border-light)'}}>
-                        <input className="sim-plano-inp" value={f.Faixa} onChange={e=>set(i,'Faixa',e.target.value)} style={{textAlign:'left',fontFamily:'Sora',fontWeight:700,color:c.t,background:c.bg,borderRadius:5,padding:'3px 8px',width:'100%',border:'1.5px solid transparent'}} onFocus={e=>e.target.style.borderColor='var(--orange)'} onBlur={e=>e.target.style.borderColor='transparent'}/>
+                        <input className="sim-plano-inp" value={f.Faixa} onChange={e=>set(i,'Faixa',e.target.value)} style={{textAlign:'left',fontFamily:'Fira Sans',fontWeight:700,color:c.t,background:c.bg,borderRadius:5,padding:'3px 8px',width:'100%',border:'1.5px solid transparent'}} onFocus={e=>e.target.style.borderColor='var(--orange)'} onBlur={e=>e.target.style.borderColor='transparent'}/>
                       </td>
                       <td style={{padding:'6px 5px',borderBottom:'1px solid var(--border-light)'}}>
                         <input type="number" className="sim-plano-inp" min="0" max="100" step="1" value={f.Racionamento} onChange={e=>set(i,'Racionamento',e.target.value)}/>
@@ -1566,7 +1566,7 @@ function NiveisMeta({ faixas }) {
           <div key={i} style={{ display:'flex', gap:7, alignItems:'center', marginBottom:2 }}>
             <div style={{ width:7, height:7, borderRadius:'50%', background:cores[i] }}/>
             <span style={{ color:'var(--text-mid)' }}>{f.Faixa}:</span>
-            <span style={{ fontWeight:600, fontFamily:'JetBrains Mono', color:'var(--text)' }}>≤ {parseFloat(f[label])||0}%</span>
+            <span style={{ fontWeight:600, fontFamily:'Fira Code', color:'var(--text)' }}>≤ {parseFloat(f[label])||0}%</span>
           </div>
         ))}
       </div>
@@ -1610,7 +1610,7 @@ function NiveisMeta({ faixas }) {
           )
         })}
         <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontSize:10.5, borderRadius:20, padding:'3px 11px', fontWeight:600, background:'#e8e0d422', color:'var(--text-light)', border:'1.5px solid #e8e0d466' }}>
-          <span style={{ width:8, height:8, borderRadius:'50%', background:'#c8b8a0', display:'inline-block', flexShrink:0 }}/>
+          <span style={{ width:8, height:8, borderRadius:'50%', background:'#a3b1bf', display:'inline-block', flexShrink:0 }}/>
           {nomeFaixaNormal} — Sem restrição
         </span>
       </div>
@@ -1683,7 +1683,7 @@ function ResSearch({ resList, value, onChange }) {
               style={{padding:'7px 11px',fontSize:12,cursor:'pointer',borderBottom:'1px solid var(--border-light)',transition:'background 0.1s',background:i===ativo?'var(--orange-pale)':'var(--card)'}}
               onMouseEnter={()=>setAtivo(i)}>
               <span style={{fontWeight:600,color:'var(--text)'}}>{r.CORPO}</span>
-              <span style={{fontSize:10,color:'var(--text-light)',marginLeft:8,fontFamily:'Sora, sans-serif'}}>{r.COD}</span>
+              <span style={{fontSize:10,color:'var(--text-light)',marginLeft:8,fontFamily:'"Fira Sans", sans-serif'}}>{r.COD}</span>
             </div>
           ))}
         </div>
@@ -1716,7 +1716,7 @@ function ResCard({ res, index, resList, onChange, onRemove, modoLocked, modo, ce
               const s=resList.find(r=>r.CORPO===val)
               onChange(index,{nome:val,cod:s?.COD||'',capacidade:getCapacidadeHm3(s),est_evap:s?.['Est. Evap.']||'',volPct:50,vol_inicial:getCapacidadeHm3(s)*0.5})
             }}/>
-            {res.capacidade>0&&<div style={{fontSize:9.5,color:'var(--text-light)',marginTop:2,fontFamily:'Sora, sans-serif'}}>Cap: {res.capacidade.toFixed(2)} hm³ · COD: {res.cod}</div>}
+            {res.capacidade>0&&<div style={{fontSize:9.5,color:'var(--text-light)',marginTop:2,fontFamily:'"Fira Sans", sans-serif'}}>Cap: {res.capacidade.toFixed(2)} hm³ · COD: {res.cod}</div>}
             <ErroCampo>{erros.nome}</ErroCampo>
           </div>
           <div style={{display:'grid',gridTemplateColumns:showGatilho?'1fr 1fr':'1fr 1fr',gap:6}}>
@@ -1724,7 +1724,7 @@ function ResCard({ res, index, resList, onChange, onRemove, modoLocked, modo, ce
               <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Vol. Inicial (%)</div>
               <FC type="number" min="0" max="100" step="1" aria-label={`Volume inicial de ${res.nome||'reservatório'} (%)`} invalid={Boolean(erros.volPct)} value={res.volPct??50} onChange={e=>{const p=parseFloat(e.target.value);const v=Number.isFinite(p)?p:0;onChange(index,{volPct:v,vol_inicial:(res.capacidade*Math.max(0,Math.min(100,v)))/100})}}/>
               <ErroCampo>{erros.volPct}</ErroCampo>
-              {res.capacidade>0&&<div style={{fontSize:9,color:'var(--text-light)',marginTop:2,fontFamily:'Sora, sans-serif'}}>= {((res.capacidade*(res.volPct??50))/100).toFixed(2)} hm³</div>}
+              {res.capacidade>0&&<div style={{fontSize:9,color:'var(--text-light)',marginTop:2,fontFamily:'"Fira Sans", sans-serif'}}>= {((res.capacidade*(res.volPct??50))/100).toFixed(2)} hm³</div>}
             </div>
             <div>
               <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Demanda (L/s)</div>
@@ -1786,7 +1786,7 @@ function linhasSistema(sistema) {
 
 function IndicadoresDesempenho({ resultados, sistema }) {
   if (!resultados?.length || !resultados[0].indicadores) return null
-  const cel = { padding:'6px 10px', borderBottom:'1px solid var(--border-light)', textAlign:'right', fontFamily:'JetBrains Mono', fontSize:11.5 }
+  const cel = { padding:'6px 10px', borderBottom:'1px solid var(--border-light)', textAlign:'right', fontFamily:'Fira Code', fontSize:11.5 }
   const sis = linhasSistema(sistema)
   return (
     <Card className="sim-fade" style={{ padding:'16px 20px' }}>
@@ -1798,14 +1798,14 @@ function IndicadoresDesempenho({ resultados, sistema }) {
         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:11.5 }}>
           <thead>
             <tr>
-              <th scope="col" style={{ ...cel, textAlign:'left', fontFamily:'Sora', color:'var(--text-light)', fontSize:10.5 }}>Indicador</th>
-              {resultados.map((r,i)=><th scope="col" key={i} style={{ ...cel, fontFamily:'Sora', color:COLORS[i%4].stroke, fontSize:10.5 }}>{r.reservatorio}</th>)}
+              <th scope="col" style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', color:'var(--text-light)', fontSize:10.5 }}>Indicador</th>
+              {resultados.map((r,i)=><th scope="col" key={i} style={{ ...cel, fontFamily:'Fira Sans', color:COLORS[i%4].stroke, fontSize:10.5 }}>{r.reservatorio}</th>)}
             </tr>
           </thead>
           <tbody>
             {LINHAS_INDICADORES.map(l=>(
               <tr key={l.chave} className="sim-tr">
-                <th scope="row" title={l.dica} style={{ ...cel, textAlign:'left', fontFamily:'Sora', fontWeight:600, color:'var(--text-mid)' }}>{l.rotulo}</th>
+                <th scope="row" title={l.dica} style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', fontWeight:600, color:'var(--text-mid)' }}>{l.rotulo}</th>
                 {resultados.map((r,i)=><td key={i} style={cel}>{fmtNum(r.indicadores?.[l.chave], l.casas)}</td>)}
               </tr>
             ))}
@@ -1817,7 +1817,7 @@ function IndicadoresDesempenho({ resultados, sistema }) {
           {sis.map(([rotulo, valor])=>(
             <div key={rotulo} style={{ background:'var(--bg)', border:'1.5px solid var(--border)', borderRadius:'var(--radius-sm)', padding:'9px 12px' }}>
               <div style={{ fontSize:9.5, fontWeight:700, color:'var(--text-light)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{rotulo}</div>
-              <div style={{ fontSize:18, fontWeight:800, color:'var(--text)', fontFamily:'JetBrains Mono', marginTop:3 }}>{valor}</div>
+              <div style={{ fontSize:18, fontWeight:800, color:'var(--text)', fontFamily:'Fira Code', marginTop:3 }}>{valor}</div>
             </div>
           ))}
         </div>
@@ -1873,7 +1873,7 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
     { rotulo: 'Vertimento total (hm³)', a: soma(rA, 'Vertimento (hm³)'), b: soma(rB, 'Vertimento (hm³)'), casas: 1 },
     { rotulo: 'Evaporação total (hm³)', a: soma(rA, 'Evaporação (hm³)'), b: soma(rB, 'Evaporação (hm³)'), casas: 1 },
   ]
-  const cel = { padding:'6px 10px', borderBottom:'1px solid var(--border-light)', textAlign:'right', fontFamily:'JetBrains Mono', fontSize:11.5 }
+  const cel = { padding:'6px 10px', borderBottom:'1px solid var(--border-light)', textAlign:'right', fontFamily:'Fira Code', fontSize:11.5 }
   const corDif = (l) => {
     const d = (Number(l.b) || 0) - (Number(l.a) || 0)
     if (Math.abs(d) < 1e-9 || l.melhorMaior === undefined) return 'var(--text-mid)'
@@ -1907,16 +1907,16 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
           <table style={{ width:'100%', borderCollapse:'collapse', fontSize:11.5 }}>
             <thead>
               <tr>
-                <th scope="col" style={{ ...cel, textAlign:'left', fontFamily:'Sora', color:'var(--text-light)', fontSize:10.5 }}>{nomeSel}</th>
-                <th scope="col" style={{ ...cel, fontFamily:'Sora', color:'var(--blue)', fontSize:10.5 }}>Cenário A</th>
-                <th scope="col" style={{ ...cel, fontFamily:'Sora', color:'var(--orange-deep)', fontSize:10.5 }}>Cenário B</th>
-                <th scope="col" style={{ ...cel, fontFamily:'Sora', color:'var(--text-light)', fontSize:10.5 }}>Diferença (B − A)</th>
+                <th scope="col" style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', color:'var(--text-light)', fontSize:10.5 }}>{nomeSel}</th>
+                <th scope="col" style={{ ...cel, fontFamily:'Fira Sans', color:'var(--blue)', fontSize:10.5 }}>Cenário A</th>
+                <th scope="col" style={{ ...cel, fontFamily:'Fira Sans', color:'var(--orange-deep)', fontSize:10.5 }}>Cenário B</th>
+                <th scope="col" style={{ ...cel, fontFamily:'Fira Sans', color:'var(--text-light)', fontSize:10.5 }}>Diferença (B − A)</th>
               </tr>
             </thead>
             <tbody>
               {linhas.map(l=>(
                 <tr key={l.rotulo} className="sim-tr">
-                  <th scope="row" style={{ ...cel, textAlign:'left', fontFamily:'Sora', fontWeight:600, color:'var(--text-mid)' }}>{l.rotulo}</th>
+                  <th scope="row" style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', fontWeight:600, color:'var(--text-mid)' }}>{l.rotulo}</th>
                   <td style={cel}>{fmtNum(l.a, l.casas)}</td>
                   <td style={cel}>{fmtNum(l.b, l.casas)}</td>
                   <td style={{ ...cel, color:corDif(l), fontWeight:700 }}>{(Number(l.b)||0)-(Number(l.a)||0) > 0 ? '+' : ''}{fmtNum((Number(l.b)||0)-(Number(l.a)||0), l.casas)}</td>
@@ -1930,7 +1930,7 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
             {[['Sistema – cenário A', sisA, 'var(--blue)'], ['Sistema – cenário B', sisB, 'var(--orange-deep)']].map(([titulo, itens, cor])=>(
               <div key={titulo} style={{ border:'1.5px solid var(--border)', borderRadius:'var(--radius-sm)', padding:'8px 12px' }}>
                 <div style={{ fontWeight:800, color:cor, marginBottom:4 }}>{titulo}</div>
-                {itens.length ? itens.map(([r,v])=><div key={r} style={{ display:'flex', justifyContent:'space-between', gap:8, color:'var(--text-mid)' }}><span>{r}</span><strong style={{ fontFamily:'JetBrains Mono' }}>{v}</strong></div>) : <span style={{ color:'var(--text-light)' }}>Modo individual.</span>}
+                {itens.length ? itens.map(([r,v])=><div key={r} style={{ display:'flex', justifyContent:'space-between', gap:8, color:'var(--text-mid)' }}><span>{r}</span><strong style={{ fontFamily:'Fira Code' }}>{v}</strong></div>) : <span style={{ color:'var(--text-light)' }}>Modo individual.</span>}
               </div>
             ))}
           </div>
@@ -2474,7 +2474,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         <div className="sim-aviso-api" style={{margin:'12px 26px 0',padding:'10px 14px',background:'#fffbea',border:'1.5px solid #f5c842',borderRadius:'var(--radius-sm)',display:'flex',gap:9,alignItems:'flex-start'}}>
           <AlertTriangle size={13} color="#b48a0c" style={{marginTop:1}}/>
           <div style={{fontSize:11,color:'#7a5c00',lineHeight:1.6}}>
-            <strong>API não encontrada.</strong> Configure <code style={{fontFamily:'JetBrains Mono',background:'#fef3cd',padding:'1px 4px',borderRadius:3}}>VITE_API_URL</code> ou passe a prop <code style={{fontFamily:'JetBrains Mono',background:'#fef3cd',padding:'1px 4px',borderRadius:3}}>apiUrl</code>.<br/>
+            <strong>API não encontrada.</strong> Configure <code style={{fontFamily:'Fira Code',background:'#fef3cd',padding:'1px 4px',borderRadius:3}}>VITE_API_URL</code> ou passe a prop <code style={{fontFamily:'Fira Code',background:'#fef3cd',padding:'1px 4px',borderRadius:3}}>apiUrl</code>.<br/>
             <span style={{fontSize:10,opacity:0.75}}>{apiError}</span>
           </div>
         </div>
