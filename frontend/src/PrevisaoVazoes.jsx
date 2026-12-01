@@ -402,7 +402,7 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
       )}
 
       <div className="pv-layout">
-        <Card style={{ padding: '20px 18px', position: 'sticky', top: 14, maxHeight: 'calc(100vh - 28px)', overflowY: 'auto' }}>
+        <Card style={{ padding: '20px 18px 0', position: 'sticky', top: 14, maxHeight: 'calc(100vh - 28px)', overflowY: 'auto' }}>
           <div className="cfg-cab">
             <div className="cfg-titulo">{mode === 'qxx' ? 'Configurar cálculo' : 'Configurar previsão'}</div>
             <div className="cfg-sub">{mode === 'qxx' ? 'Escolha o reservatório e o período; o cálculo procura a maior demanda constante atendida em cada garantia.' : 'Escolha o reservatório, o modelo e as variáveis da previsão.'}</div>
@@ -456,10 +456,12 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
                   Vazão de garantia = maior demanda constante atendida com a garantia requerida.
                 </div>
               </div>
-              <button className="cfg-acao" onClick={runQxx} disabled={loading || !reservatorio} style={{ width: '100%', marginTop: 16, opacity: loading ? 0.75 : 1 }}>
+              <div className="cfg-rodape">
+              <button className="cfg-acao" onClick={runQxx} disabled={loading || !reservatorio} style={{ opacity: loading ? 0.75 : 1 }}>
                 {loading ? <RefreshCw size={14} className="pv-spin" /> : <BarChart3 size={14} />}
-                {loading ? 'Calculando...' : 'Calcular Vazões de Garantia'}
+                {loading ? 'Calculando...' : 'Calcular vazões de garantia'}
               </button>
+              </div>
             </>
           ) : (
             <>
@@ -546,10 +548,12 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
                 )}
               </div>
 
-              <button className="cfg-acao" onClick={runKnn} disabled={loading || loadingImportance || !reservatorio || !importancia} style={{ width: '100%', marginTop: 16 }}>
+              <div className="cfg-rodape">
+              <button className="cfg-acao" onClick={runKnn} disabled={loading || loadingImportance || !reservatorio || !importancia}>
                 {loading ? <RefreshCw size={14} className="pv-spin" /> : <BrainCircuit size={14} />}
-                {loading ? 'Calculando...' : `Gerar Previsão ${knn.modelo.toUpperCase()}`}
+                {loading ? 'Calculando...' : `Gerar previsão ${knn.modelo.toUpperCase()}`}
               </button>
+              </div>
             </>
           )}
         </Card>

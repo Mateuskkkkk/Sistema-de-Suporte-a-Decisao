@@ -209,7 +209,7 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
 
   return (
     <div className="pc-layout">
-      <Card style={{ padding: '20px 18px', position: 'sticky', top: 14 }}>
+      <Card style={{ padding: '20px 18px 0', position: 'sticky', top: 14, maxHeight: 'calc(100vh - 28px)', overflowY: 'auto' }}>
         <div className="cfg-cab">
           <div className="cfg-titulo">Configurar previsão</div>
           <div className="cfg-sub">Escolha o reservatório, o mês de emissão e os preditores, e gere os cenários da quadra chuvosa.</div>
@@ -261,12 +261,14 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
           </div>
         </div>
 
-        <button className="pc-btn" onClick={prever} disabled={carregando || !reservatorio} style={{ marginTop: 16 }}>
-          {carregando ? <RefreshCw size={14} className="pc-spin" /> : <Shuffle size={14} />}
-          {carregando ? 'Calculando...' : 'Gerar cenários'}
-        </button>
-        <div style={{ marginTop: 10, fontSize: 10.5, lineHeight: 1.45, color: 'var(--text-light)' }}>
+        <div style={{ marginTop: 12, fontSize: 10.5, lineHeight: 1.45, color: 'var(--text-light)' }}>
           Reamostragem dos k anos mais parecidos (Lall e Sharma, 1996), com pesos 1/j. Cada cenário é a sequência mensal observada de um ano sorteado.
+        </div>
+        <div className="cfg-rodape">
+          <button className="pc-btn" onClick={prever} disabled={carregando || !reservatorio}>
+            {carregando ? <RefreshCw size={14} className="pc-spin" /> : <Shuffle size={14} />}
+            {carregando ? 'Calculando...' : 'Gerar cenários'}
+          </button>
         </div>
       </Card>
 

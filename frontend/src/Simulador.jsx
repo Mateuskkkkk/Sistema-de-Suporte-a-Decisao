@@ -103,7 +103,7 @@ const CSS = `
   .sim-root .sim-invalid { border-color: var(--red) !important; background: var(--red-pale) !important; }
   .sim-erro-campo { font-size: 10px; color: var(--red); margin-top: 3px; font-weight: 600; line-height: 1.3; }
   .sim-layout { padding: 14px 26px 0; display: grid; grid-template-columns: 295px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .sim-config-card { position: sticky; top: 16px; }
+  .sim-config-card { position: sticky; top: 16px; max-height: calc(100vh - 92px); overflow-y: auto; }
   .sim-layout.recolhido { grid-template-columns: minmax(0, 1fr); }
   .sim-config-card { counter-reset: passo; }
   .sim-passo { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; color: var(--text); margin: 16px -18px 10px; padding: 14px 18px 0; border-top: 1px solid var(--border); }
@@ -127,7 +127,7 @@ const CSS = `
   .sim-header { padding: 18px 26px 0; }
   @media (max-width: 900px) {
     .sim-layout { grid-template-columns: minmax(0, 1fr); padding: 12px 12px 0; }
-    .sim-config-card { position: static; }
+    .sim-config-card { position: static; max-height: none; overflow: visible; }
     .sim-header { padding: 14px 12px 0; }
     .sim-root .recharts-legend-wrapper { font-size: 9px !important; }
   }
@@ -761,8 +761,8 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
               <YAxis tick={{fontSize:10,fill:'var(--text-light)'}} label={{value:'m³/s',angle:-90,position:'insideLeft',fill:'var(--text-light)',fontSize:10}}/>
               <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
               {activeRes(selDem).map((r,i)=>{const gi=resultados.indexOf(r);return[
-                <Line key={`s${gi}`} type="monotone" dataKey={`Sol.(${r.reservatorio})`} stroke={COLORS[gi%4].stroke} strokeWidth={2} strokeDasharray={"5 3"} dot={false}/>,
                 <Line key={`a${gi}`} type="monotone" dataKey={`At.(${r.reservatorio})`}  stroke={COLORS[gi%4].stroke} strokeWidth={2} dot={false}/>,
+                <Line key={`s${gi}`} type="monotone" dataKey={`Sol.(${r.reservatorio})`} stroke="var(--serie-2)" strokeWidth={1.8} strokeDasharray={"6 4"} dot={false}/>,
               ]})}
               {demZoom.area}
             </LineChart>
@@ -2143,7 +2143,7 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
   const bloqueado = loading || validacao.temErro && tentouEnviar
 
   return (
-    <Card className="sim-config-card" style={{padding:'20px 18px'}}>
+    <Card className="sim-config-card" style={{padding:'20px 18px 0'}}>
       <div className="cfg-cab">
         <div className="cfg-titulo">Configurar simulação</div>
         <div className="cfg-sub">Siga as etapas e gere a simulação. Açude: <strong>{items[0]?.nome||'nenhum selecionado'}</strong></div>
@@ -2262,10 +2262,12 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
         </div>
       )}
 
-      <button className="cfg-acao" onClick={submit} disabled={bloqueado} aria-busy={loading} style={{marginTop:18}}>
-        {loading ? <RefreshCw size={15} className="sim-spin" aria-hidden="true"/> : <Play size={15} aria-hidden="true"/>}
-        {loading?'Simulando…':'Gerar simulação'}
-      </button>
+      <div className="cfg-rodape">
+        <button className="cfg-acao" onClick={submit} disabled={bloqueado} aria-busy={loading}>
+          {loading ? <RefreshCw size={15} className="sim-spin" aria-hidden="true"/> : <Play size={15} aria-hidden="true"/>}
+          {loading?'Simulando…':'Gerar simulação'}
+        </button>
+      </div>
     </Card>
   )
 }

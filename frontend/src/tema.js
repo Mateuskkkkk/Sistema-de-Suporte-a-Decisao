@@ -47,4 +47,6 @@ export const CSS_CONFIG = `
 .cfg-acao:disabled{background:var(--border);color:var(--text-light);cursor:not-allowed}
 .app-dark .cfg-acao:not(:disabled){color:#082f49}
 .app-shell{--campo:#f8fafc}
+/* rodapé com o botão de executar: fica sempre visível, mesmo com o painel rolado */
+.cfg-rodape{position:sticky;bottom:0;z-index:3;margin:16px -18px 0;padding:12px 18px 16px;background:var(--card);border-top:1px solid var(--border);border-radius:0 0 10px 10px}
 `
