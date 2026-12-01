@@ -342,7 +342,7 @@ function MetricsRow({ resultados, modo }) {
   const ok    = parseFloat(freq)===0
 
   return (
-    <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))', gap:10 }}>
+    <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(128px,100%),1fr))', gap:10 }}>
       <div className="sim-fade" style={{ background:'var(--card)', border:`1.5px solid ${ok?'var(--teal-pale)':'var(--red-pale)'}`, borderRadius:'var(--radius)', padding:'14px 16px', boxShadow:'var(--shadow)', position:'relative', overflow:'hidden' }}>
         <div style={{ position:'absolute', top:0, left:0, right:0, height:3, background:ok?'var(--teal)':'var(--red)', borderRadius:'4px 4px 0 0' }} />
         <div style={{ display:'flex', justifyContent:'space-between', marginBottom:7 }}>

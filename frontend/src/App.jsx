@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Moon, Sun } from 'lucide-react'
+import { CloudRain, Droplets, Map as MapaIcone, Moon, SlidersHorizontal, Sun, Waves } from 'lucide-react'
 import Inicio from './Inicio'
 import SimuladorHidrico from './Simulador'
 import OtimizadorMeta from './OtimizadorMeta'
@@ -7,6 +7,52 @@ import PrevisaoVazoes from './PrevisaoVazoes'
 import PainelPrevisao from './PrevisaoCenarios'
 import ChartExportMenu from './components/ChartExportMenu'
 import { VARS_ESCURO } from './tema'
+
+// Módulos da barra lateral, na ordem de uso.
+const MODULOS = [
+  { id: 'inicio', rotulo: 'Início', desc: 'Mapa dos 155 açudes', Icone: MapaIcone },
+  { id: 'simulador', rotulo: 'Simulador', desc: 'Balanço hídrico mensal', Icone: Waves },
+  { id: 'otimizador', rotulo: 'Otimizador', desc: 'Curvas-guia (níveis meta)', Icone: SlidersHorizontal },
+  { id: 'vazoes', rotulo: 'Vazões', desc: 'Vazões de garantia', Icone: Droplets },
+  { id: 'previsao', rotulo: 'Previsão', desc: 'Cenários da quadra chuvosa', Icone: CloudRain },
+]
+
+const ESTILO_APP = `
+.app-shell{--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--text:#0f172a;--text-light:#5b6b7d;--border:#dbe3ea;--card:#ffffff;
+  --lateral:#0b2a45;--lateral-2:#123a5c;--lateral-texto:#c9d8e6;--lateral-fraco:#8aa4bc;--lateral-ativo:rgba(56,189,248,.16);--lateral-acento:#38bdf8;
+  display:flex;min-height:100vh;background:var(--bg);color:var(--text);font-family:'Fira Sans',sans-serif}
+.app-shell.app-dark{${VARS_ESCURO};--lateral:#08111f;--lateral-2:#13203a;--lateral-texto:#c3cfdc;--lateral-fraco:#7f91a8;--lateral-ativo:rgba(56,189,248,.14);--lateral-acento:#38bdf8}
+.app-lateral{position:sticky;top:0;height:100vh;width:236px;flex:0 0 236px;display:flex;flex-direction:column;gap:6px;padding:18px 12px 14px;background:var(--lateral);color:var(--lateral-texto);border-right:1px solid rgba(255,255,255,.06);z-index:30}
+.app-marca{display:flex;align-items:center;gap:10px;padding:2px 6px 16px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:8px}
+.brand-icon{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:#f0f9ff;flex:0 0 auto}
+.app-nome{font-size:15px;font-weight:800;color:#fff;letter-spacing:.2px}
+.app-subtitulo{font-size:11px;color:var(--lateral-fraco);margin-top:2px}
+.app-secao{font-size:10.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--lateral-fraco);padding:6px 10px 4px}
+.app-nav{display:flex;flex-direction:column;gap:3px}
+.app-item{position:relative;display:flex;align-items:center;gap:11px;width:100%;min-height:48px;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--lateral-texto);text-align:left;cursor:pointer;transition:background .18s,color .18s}
+.app-item:hover{background:var(--lateral-2);color:#fff}
+.app-item.ativo{background:var(--lateral-ativo);color:#fff}
+.app-item.ativo::before{content:'';position:absolute;left:-12px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--lateral-acento)}
+.app-item.ativo svg{color:var(--lateral-acento)}
+.app-item-texto{display:flex;flex-direction:column;min-width:0}
+.app-item-rotulo{font-size:13.5px;font-weight:700}
+.app-item-desc{font-size:11px;color:var(--lateral-fraco);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-item.ativo .app-item-desc{color:#a9cbe4}
+.app-rodape{margin-top:auto;display:flex;flex-direction:column;gap:10px;padding:12px 4px 0;border-top:1px solid rgba(255,255,255,.08)}
+.theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:transparent;color:var(--lateral-texto);font-size:12.5px;font-weight:700;cursor:pointer;transition:background .18s,color .18s}
+.theme-btn:hover{background:var(--lateral-2);color:#fff}
+.app-credito{font-size:10.5px;color:var(--lateral-fraco);text-align:center}
+.app-conteudo{flex:1 1 auto;min-width:0}
+.app-shell button:focus-visible{outline:2px solid var(--lateral-acento);outline-offset:2px}
+@media (max-width:860px){
+  .app-shell{flex-direction:column}
+  .app-lateral{position:sticky;top:0;height:auto;width:100%;flex:0 0 auto;flex-direction:row;align-items:center;gap:8px;padding:8px 10px}
+  .app-marca{border:0;margin:0;padding:0}.app-nome,.app-subtitulo,.app-secao,.app-credito,.app-item-desc{display:none}
+  .app-nav{flex-direction:row;flex:1 1 auto;min-width:0;overflow-x:auto;gap:2px}
+  .app-item{min-height:40px;width:auto;flex:0 0 auto;padding:6px 10px;gap:6px}
+  .app-item.ativo::before{left:8px;right:8px;top:auto;bottom:0;width:auto;height:3px;border-radius:3px 3px 0 0}
+  .app-rodape{margin:0;padding:0;border:0}.theme-btn{width:40px;padding:0}.theme-rotulo{display:none}
+}`
 
 // Campos em que o valor é selecionado ao receber o foco, para que o usuário
 // digite o novo valor sem precisar apagar o anterior.
@@ -37,71 +83,45 @@ export default function App() {
   const liberarSelecao = () => { campoSelecionado.current = null }
 
   return (
-    <div className={`app-shell ${darkMode ? 'app-dark' : ''}`} style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--text)' }}
+    <div className={`app-shell ${darkMode ? 'app-dark' : ''}`}
       onFocus={selecionarAoFocar} onMouseUp={manterSelecao} onKeyDown={liberarSelecao} onBlur={liberarSelecao}>
-      <style>{`.app-shell{--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--text:#0f172a;--text-light:#5b6b7d;--border:#dbe3ea;--card:#ffffff;font-family:'Fira Sans',sans-serif}.app-shell.app-dark{${VARS_ESCURO}}.brand-icon{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:#f0f7fc;border:1.5px solid var(--border);box-shadow:0 1px 8px rgba(15,23,42,.14);flex:0 0 auto}.app-dark .brand-icon{background:var(--card-2);border-color:var(--border);box-shadow:0 2px 14px rgba(0,0,0,.35)}.theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1.5px solid var(--border);border-radius:8px;background:var(--card);color:var(--text-light);padding:8px 12px;font-size:12px;font-weight:900;cursor:pointer}.theme-btn:hover{color:var(--orange-deep);border-color:var(--orange-deep)}.app-shell button:focus-visible{outline:2px solid var(--orange-deep);outline-offset:2px}@media (max-width:760px){.app-header{padding:10px 12px!important;flex-wrap:wrap}.app-header>div{flex:1 1 100%;min-width:0}.app-header>div:last-child{flex-wrap:nowrap!important}.app-header nav{flex:1 1 auto;min-width:0;overflow-x:auto}.app-header nav button{flex:1 0 auto;padding:8px 10px!important}.app-subtitulo{display:none}.theme-btn .theme-rotulo{display:none}}`}</style>
-      <header className="app-header" style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 12,
-        padding: '12px 26px',
-        background: 'var(--card)',
-        borderBottom: '1.5px solid var(--border)',
-        position: 'sticky',
-        top: 0,
-        zIndex: 20,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+      <style>{ESTILO_APP}</style>
+      <aside className="app-lateral" aria-label="Navegação principal">
+        <div className="app-marca">
           <span className="brand-icon">
-            <img
-              src="/favicon.svg"
-              alt=""
-              aria-hidden="true"
-              style={{ width: 27, height: 27, display: 'block' }}
-            />
+            <img src="/favicon.svg" alt="" aria-hidden="true" style={{ width: 26, height: 26, display: 'block' }} />
           </span>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--text)' }}>Sistema de Suporte à Decisão</div>
-            <div className="app-subtitulo" style={{ fontSize: 11, color: 'var(--text-light)' }}>
-              Simulação de Série Histórica e Otimização de Níveis Meta.
-            </div>
+            <div className="app-nome">SSD Reservatórios</div>
+            <div className="app-subtitulo">Operação de açudes · CE</div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <nav aria-label="Módulos do sistema" style={{ display: 'flex', gap: 4, background: 'var(--card)', border: '1.5px solid var(--border)', borderRadius: 9, padding: 3 }}>
-            {[
-              ['inicio', 'Início'],
-              ['simulador', 'Simulador'],
-              ['otimizador', 'Otimizador'],
-              ['vazoes', 'Vazões'],
-              ['previsao', 'Previsão'],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                aria-current={view === id ? 'page' : undefined}
-                onClick={() => { setAcudeInicial(null); setView(id) }}
-                style={{
-                  padding: '8px 14px',
-                  border: 0,
-                  borderRadius: 7,
-                  background: view === id ? 'var(--orange-pale)' : 'transparent',
-                  color: view === id ? 'var(--orange-deep)' : 'var(--text-light)',
-                  fontSize: 12,
-                  fontWeight: 900,
-                  cursor: 'pointer',
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+        <div className="app-secao">Módulos</div>
+        <nav aria-label="Módulos do sistema" className="app-nav">
+          {MODULOS.map(({ id, rotulo, desc, Icone }) => (
+            <button
+              key={id}
+              className={`app-item${view === id ? ' ativo' : ''}`}
+              aria-current={view === id ? 'page' : undefined}
+              onClick={() => { setAcudeInicial(null); setView(id) }}
+            >
+              <Icone size={18} aria-hidden="true" />
+              <span className="app-item-texto">
+                <span className="app-item-rotulo">{rotulo}</span>
+                <span className="app-item-desc">{desc}</span>
+              </span>
+            </button>
+          ))}
+        </nav>
+        <div className="app-rodape">
           <button className="theme-btn" aria-pressed={darkMode} aria-label={darkMode ? 'Modo Claro' : 'Modo Escuro'} onClick={() => setDarkMode(v => !v)}>
-            {darkMode ? <Sun size={14} /> : <Moon size={14} />}
+            {darkMode ? <Sun size={15} /> : <Moon size={15} />}
             <span className="theme-rotulo">{darkMode ? 'Modo Claro' : 'Modo Escuro'}</span>
           </button>
+          <div className="app-credito">TCC · Engenharia Civil · UFC Crateús</div>
         </div>
-      </header>
+      </aside>
+      <main className="app-conteudo">
 
       {view === 'inicio' ? (
         <Inicio
@@ -136,6 +156,7 @@ export default function App() {
       ) : (
         <PainelPrevisao apiUrl={apiUrl} acudeInicial={acudeInicial} darkMode={darkMode} />
       )}
+      </main>
       <ChartExportMenu />
     </div>
   )

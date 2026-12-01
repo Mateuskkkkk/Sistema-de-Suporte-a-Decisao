@@ -33,7 +33,7 @@ function makeApi(base) {
 const CSS = `
 .ini-root{--teal:#2a9d8f;--card-2:#fff;--text-mid:#334155;--shadow:0 8px 26px rgba(15,23,42,.13);
   --mapa-fundo:#e9eff4;--mapa-mun:#dce5ec;--mapa-borda:#ffffff;--mapa-contorno:#b4c3cf;--evap:#6fa8d6;
-  position:relative;margin:14px 18px 18px;height:calc(100vh - 92px);min-height:520px;border:1.5px solid var(--border);
+  position:relative;margin:14px 18px 18px;height:calc(100vh - 32px);min-height:520px;border:1.5px solid var(--border);
   border-radius:12px;overflow:hidden;background:var(--mapa-fundo);font-family:'Fira Sans',sans-serif}
 ${cssEscuro('.ini-root.ini-dark')}
 .ini-root.ini-dark{--mapa-fundo:#0b1220;--mapa-mun:#1a2536;--mapa-borda:#0b1220;--mapa-contorno:#33445c;--evap:#71a9f2}
