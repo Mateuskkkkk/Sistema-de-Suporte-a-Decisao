@@ -41,13 +41,12 @@ const ESTILO_APP = `
 .app-rodape{margin-top:auto;display:flex;flex-direction:column;gap:10px;padding:12px 4px 0;border-top:1px solid rgba(255,255,255,.08)}
 .theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:transparent;color:var(--lateral-texto);font-size:12.5px;font-weight:700;cursor:pointer;transition:background .18s,color .18s}
 .theme-btn:hover{background:var(--lateral-2);color:#fff}
-.app-credito{font-size:10.5px;color:var(--lateral-fraco);text-align:center}
 .app-conteudo{flex:1 1 auto;min-width:0}
 .app-shell button:focus-visible{outline:2px solid var(--lateral-acento);outline-offset:2px}
 @media (max-width:860px){
   .app-shell{flex-direction:column}
   .app-lateral{position:sticky;top:0;height:auto;width:100%;flex:0 0 auto;flex-direction:row;align-items:center;gap:8px;padding:8px 10px}
-  .app-marca{border:0;margin:0;padding:0}.app-nome,.app-subtitulo,.app-secao,.app-credito,.app-item-desc{display:none}
+  .app-marca{border:0;margin:0;padding:0}.app-nome,.app-subtitulo,.app-secao,.app-item-desc{display:none}
   .app-nav{flex-direction:row;flex:1 1 auto;min-width:0;overflow-x:auto;gap:2px}
   .app-item{min-height:40px;width:auto;flex:0 0 auto;padding:6px 10px;gap:6px}
   .app-item.ativo::before{left:8px;right:8px;top:auto;bottom:0;width:auto;height:3px;border-radius:3px 3px 0 0}
@@ -118,7 +117,6 @@ export default function App() {
             {darkMode ? <Sun size={15} /> : <Moon size={15} />}
             <span className="theme-rotulo">{darkMode ? 'Modo Claro' : 'Modo Escuro'}</span>
           </button>
-          <div className="app-credito">TCC · Engenharia Civil · UFC Crateús</div>
         </div>
       </aside>
       <main className="app-conteudo">
