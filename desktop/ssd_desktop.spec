@@ -15,10 +15,16 @@ binaries = []
 hiddenimports = [
     "main", "simulador", "optimizer_engine", "otimizador_pareto",
     "previsao_knn", "previsao_knn_api", "importacao_personalizada", "relatorio_pdf",
+    "uvicorn.logging",
+    "uvicorn.loops", "uvicorn.loops.auto", "uvicorn.loops.asyncio",
+    "uvicorn.protocols", "uvicorn.protocols.http", "uvicorn.protocols.http.auto",
+    "uvicorn.protocols.http.h11_impl",
+    "uvicorn.protocols.websockets", "uvicorn.protocols.websockets.auto",
+    "uvicorn.lifespan", "uvicorn.lifespan.on", "uvicorn.lifespan.off",
 ]
 
-# pacotes com bibliotecas nativas ou arquivos de dados que precisam ir inteiros
-for pacote in ["pyswarms", "pymoo"]:
+# pacotes com bibliotecas nativas, metadados ou arquivos de dados que precisam ir inteiros
+for pacote in ["pyswarms", "pymoo", "moocore", "webview"]:
     d, b, h = collect_all(pacote)
     datas += d
     binaries += b
@@ -30,7 +36,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "matplotlib", "IPython", "pytest", "notebook", "jupyter"],
+    excludes=["tkinter", "IPython", "pytest", "notebook", "jupyter"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

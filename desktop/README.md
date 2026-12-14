@@ -11,10 +11,9 @@ A janela usa o componente de navegador que **já vem instalado no sistema**
 O programa não carrega um navegador próprio, como fazem os aplicativos em
 Electron (cerca de 150 MB a mais e um navegador inteiro em memória).
 
-O tamanho que sobra vem das bibliotecas de cálculo do Python: Numba/LLVM, SciPy, NumPy, pandas,
-scikit-learn e XGBoost. Para reduzir, a versão desktop usa o `xgboost-cpu`, sem
-as bibliotecas de GPU que o pacote padrão traz. Num teste no Linux, isso
-reduziu a pasta de 1,1 GB para 420 MB (180 MB em .zip).
+O tamanho que sobra vem das bibliotecas de cálculo do Python: Numba/LLVM, SciPy,
+NumPy, pandas, PySwarms, pymoo e fpdf2 (sem `scikit-learn` nem `xgboost`,
+removidos por não serem usados na interface).
 
 ## Como gerar
 

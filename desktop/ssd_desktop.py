@@ -68,9 +68,19 @@ def criar_app():
 def iniciar_servidor(app, porta, tempo_limite=30.0):
     config = uvicorn.Config(app, host="127.0.0.1", port=porta, log_level="warning", log_config=None)
     servidor = uvicorn.Server(config)
-    threading.Thread(target=servidor.run, daemon=True).start()
+    erro = []
+
+    def _rodar():
+        try:
+            servidor.run()
+        except BaseException as exc:  # pragma: no cover
+            erro.append(exc)
+
+    threading.Thread(target=_rodar, daemon=True).start()
     inicio = time.monotonic()
     while not servidor.started:
+        if erro:
+            raise erro[0]
         if time.monotonic() - inicio > tempo_limite:
             raise SystemExit("O servidor interno não iniciou a tempo.")
         time.sleep(0.05)
@@ -91,6 +101,15 @@ def abrir_janela(url):
 def executar():
     servidor = iniciar_servidor(criar_app(), porta_livre())
     url = f"http://127.0.0.1:{servidor.config.port}/"
+
+    if "--servidor" in sys.argv:
+        print(f"{TITULO} em {url}", flush=True)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            servidor.should_exit = True
+        return
 
     if "--navegador" not in sys.argv and abrir_janela(url):
         servidor.should_exit = True  # a janela foi fechada
