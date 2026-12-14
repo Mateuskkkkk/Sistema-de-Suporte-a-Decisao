@@ -36,6 +36,9 @@ class SimularPayload(BaseModel):
     garantia_req: List[float]
     quantidade_faixas: int = 4
     faixas_nomes: Optional[List[str]] = None
+    largura_minima: float = 0.0
+    nivel_min: float = 0.10
+    nivel_max: float = 0.90
     seed: Optional[int] = None
 
 
@@ -482,7 +485,8 @@ def calcular_erro_garantias(garantias, garantia_req):
 @njit(parallel=True, cache=CACHE_NUMBA)
 def _avaliar_lote_pso(
     x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_hm3,
-    cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio
+    cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio,
+    largura_minima=0.0
 ):
     n_particles = x_matrix.shape[0]
     n_dim = x_matrix.shape[1]
@@ -511,6 +515,17 @@ def _avaliar_lote_pso(
         if min_meta <= 0.05:
             resultados[i] = 1e6
             continue
+        if largura_minima > 0.0 and n_dim >= 2:
+            larg = 1e9
+            for c in range(12):
+                col = np.sort(nmetas[:, c])
+                for r in range(n_dim - 1):
+                    dc = col[r + 1] - col[r]
+                    if dc < larg:
+                        larg = dc
+            if larg < largura_minima:
+                resultados[i] = 1e6 + (largura_minima - larg) * 1e5
+                continue
         garantias = engine_simulacao_temporal(
             nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio
         )
@@ -525,13 +540,14 @@ def _avaliar_lote_pso(
     return resultados
 
 
-def funcao_objetivo_pso(x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_hm3, cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio):
+def funcao_objetivo_pso(x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_hm3, cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio, largura_minima=0.0):
     return _avaliar_lote_pso(
         np.ascontiguousarray(x_matrix, dtype=np.float64),
         aflu_hm3, evap_serie_m, float(dem_total_hm3), ret_vec_hm3,
         float(cap_hm3), cav_vol, cav_area,
         np.asarray(garantia_req, dtype=np.float64),
         aflu_prob, evap_ano, int(ninicio), int(mes_inicio),
+        float(largura_minima),
     )
 
 
@@ -566,13 +582,16 @@ def simular_generator(payload: SimularPayload):
         else:
             aflu_prob, evap_ano = aflu_prob_12, evap_ano_12
 
-        n_vars = len(payload.frac_durb) - 1 
-        bounds = (np.ones(n_vars), np.ones(n_vars) * 9.0)
+        n_vars = len(payload.frac_durb) - 1
+        n_min = max(0.05, min(0.85, float(payload.nivel_min)))
+        n_max = max(n_min + 0.05, min(0.98, float(payload.nivel_max)))
+        larg_min = max(0.0, min(0.25, float(payload.largura_minima)))
+        bounds = (np.ones(n_vars) * (n_min * 10.0), np.ones(n_vars) * (n_max * 10.0))
         if payload.seed is not None:
             np.random.seed(payload.seed)
         optimizer = ps.single.GlobalBestPSO(n_particles=200, dimensions=n_vars, options={'c1': 0.5, 'c2': 0.3, 'w': 0.9}, bounds=bounds)
 
-        kwargs = dict(aflu_hm3=aflu_hm3, evap_serie_m=evap_serie_m, dem_total_hm3=dem_total_hm3, ret_vec_hm3=ret_vec_otimizacao_hm3, cap_hm3=cap_hm3, cav_vol=cav_vol, cav_area=cav_area, garantia_req=payload.garantia_req, aflu_prob=aflu_prob, evap_ano=evap_ano, ninicio=payload.ninicio, mes_inicio=payload.mes_inicio)
+        kwargs = dict(aflu_hm3=aflu_hm3, evap_serie_m=evap_serie_m, dem_total_hm3=dem_total_hm3, ret_vec_hm3=ret_vec_otimizacao_hm3, cap_hm3=cap_hm3, cav_vol=cav_vol, cav_area=cav_area, garantia_req=payload.garantia_req, aflu_prob=aflu_prob, evap_ano=evap_ano, ninicio=payload.ninicio, mes_inicio=payload.mes_inicio, largura_minima=larg_min)
 
         passos_por_bloco = 5
         total_blocos = max(1, payload.iters // passos_por_bloco)

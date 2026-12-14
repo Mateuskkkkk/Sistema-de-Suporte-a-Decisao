@@ -48,8 +48,12 @@ export const CSS_CONFIG = `
 .app-dark .cfg-acao:not(:disabled){color:#082f49}
 .app-shell{--campo:#f8fafc}
 /* cabeçalho de cada módulo fixo no topo ao rolar (no computador); a altura vai para --topo-h */
-.mod-topo{position:sticky;top:0;z-index:16;margin:-18px -26px 14px;padding:18px 26px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
-.sim-header.mod-topo{margin:0 0 0;padding:18px 26px 12px}
+.mod-topo{position:sticky;top:0;z-index:16;margin:0;padding:16px 26px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
+.sim-header.mod-topo{margin:0;padding:16px 26px 12px}
+/* painel lateral de configuração acoplado do cabeçalho até a base da janela */
+.cfg-painel{position:sticky;top:var(--topo-h,0px);height:calc(100vh - var(--topo-h,0px));max-height:calc(100vh - var(--topo-h,0px));display:flex;flex-direction:column;background:var(--card);border:0;border-right:1px solid var(--border);border-radius:0;box-shadow:none;overflow-y:auto;overscroll-behavior:contain}
+.cfg-conteudo{padding:16px 26px 48px;display:flex;flex-direction:column;gap:12px;min-width:0}
+@media (max-width:920px){.cfg-painel{position:static;height:auto;max-height:none;overflow:visible;border-right:0;border-bottom:1px solid var(--border)}.cfg-conteudo{padding:14px 12px 36px}}
 @media (max-width:860px){.mod-topo{position:static;border-bottom:0}}
 /* transições curtas: só opacidade e deslocamento, que o navegador anima sem recalcular o layout.
    fill-mode backwards: ao terminar, nenhum transform fica aplicado (não interfere em elementos fixos). */
@@ -57,6 +61,6 @@ export const CSS_CONFIG = `
 @keyframes cfgSurgir{from{opacity:0}to{opacity:1}}
 .app-transicao{animation:cfgEntrar .2s cubic-bezier(.2,.7,.3,1) backwards}
 .aba-transicao{display:flex;flex-direction:column;gap:12px;min-width:0;animation:cfgSurgir .15s ease-out backwards}
-/* rodapé com o botão de executar: fica sempre visível, mesmo com o painel rolado */
-.cfg-rodape{position:sticky;bottom:0;z-index:3;margin:16px -18px 0;padding:12px 18px 16px;background:var(--card);border-top:1px solid var(--border);border-radius:0 0 10px 10px}
+/* rodapé com o botão de executar: fica sempre visível na base do painel lateral */
+.cfg-rodape{position:sticky;bottom:0;z-index:3;margin:auto -18px 0;padding:12px 18px 16px;background:var(--card);border-top:1px solid var(--border);border-radius:0}
 `

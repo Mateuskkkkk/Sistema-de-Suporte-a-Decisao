@@ -20,7 +20,7 @@ const NOMES_CONJUNTOS = {
   ambos_quadra: 'Niño 3.4 + gradiente + quadra anterior',
 }
 
-const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:8px;min-height:44px;padding:10px 13px;font:700 13.5px 'Fira Sans',sans-serif;cursor:pointer;background:var(--orange);color:#fff;width:100%;transition:background .18s}.pc-btn:hover:not(:disabled){background:var(--orange-deep)}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
+const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:8px;min-height:44px;padding:10px 13px;font:700 13.5px 'Fira Sans',sans-serif;cursor:pointer;background:var(--orange);color:#fff;width:100%;transition:background .18s}.pc-btn:hover:not(:disabled){background:var(--orange-deep)}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
 
 function apiBase(apiUrl) {
   return apiUrl || import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -282,7 +282,7 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
 
   return (
     <div className="pc-layout">
-      <Card style={{ padding: '20px 18px 0', position: 'sticky', top: 'calc(var(--topo-h, 0px) + 14px)', maxHeight: 'calc(100vh - var(--topo-h, 0px) - 28px)', overflowY: 'auto' }}>
+      <aside className="cfg-painel" style={{ padding: '20px 18px 0' }}>
         <div className="cfg-cab">
           <div className="cfg-titulo">Configurar previsão</div>
           <div className="cfg-sub">Escolha o reservatório, o mês de emissão e os preditores, e gere os cenários da quadra chuvosa.</div>
@@ -347,9 +347,9 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
             {carregando ? 'Calculando...' : 'Gerar cenários'}
           </button>
         </div>
-      </Card>
+      </aside>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+      <div className="cfg-conteudo" style={{ gap: 14 }}>
         {erro && <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 800, background: 'var(--red-pale)', color: 'var(--red)' }}>{erro}</div>}
         {resultado?.aviso && <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, background: 'var(--orange-pale)', color: 'var(--orange-deep)' }}>{resultado.aviso}</div>}
 
@@ -501,10 +501,9 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
 
 export default function PainelPrevisao({ apiUrl, acudeInicial, darkMode = false }) {
   return (
-    <div className={`pc-root ${darkMode ? 'pc-dark' : ''}`} style={{ minHeight: 600 }}>
+    <div className={`pc-root ${darkMode ? 'pc-dark' : ''}`} style={{ minHeight: '100vh' }}>
       <style>{ESTILO}</style>
-      <div style={{ padding: '18px 26px 48px' }}>
-        <div className="mod-topo">
+      <div className="mod-topo">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 4 }}>
           <CloudRain size={22} color="var(--orange)" />
           <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>Cenários de afluência da quadra chuvosa</h2>
@@ -512,9 +511,8 @@ export default function PainelPrevisao({ apiUrl, acudeInicial, darkMode = false 
         <p style={{ margin: 0, color: 'var(--text-light)', fontSize: 11.5 }}>
           Previsão por reamostragem dos anos com estado climático mais parecido, com a climatologia como referência.
         </p>
-        </div>
-        <CenariosKnn apiUrl={apiUrl} acudeInicial={acudeInicial} />
       </div>
+      <CenariosKnn apiUrl={apiUrl} acudeInicial={acudeInicial} />
     </div>
   )
 }

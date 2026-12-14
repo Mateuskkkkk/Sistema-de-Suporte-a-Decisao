@@ -6,7 +6,7 @@ import {
 } from 'recharts'
 import {
   Activity, CheckCircle2, Database, Play, RefreshCw, Send,
-  Download, FileSpreadsheet, FileText, Plus, Search, X,
+  Download, FileSpreadsheet, FileText, Plus, Search, Trash2, X,
   ShieldCheck, Scale, Droplets, ChevronLeft, ChevronRight,
 } from 'lucide-react'
 import * as XLSX from './utils/planilha'
@@ -97,6 +97,16 @@ function makeApi(base) {
       if (!r.ok) throw new Error('Erro ao listar reservatórios')
       return r.json()
     },
+    reservatoriosInfo: async () => {
+      const r = await fetch(`${b}/api/reservatorios`)
+      if (!r.ok) return []
+      return r.json()
+    },
+    presets: async () => {
+      const r = await fetch(`${b}/api/presets`)
+      if (!r.ok) return []
+      return r.json()
+    },
     limites: async (reservatorio) => {
       const r = await fetch(`${b}/api/otimizador/limites`, {
         method: 'POST',
@@ -106,12 +116,34 @@ function makeApi(base) {
       if (!r.ok) throw new Error('Erro ao buscar limites')
       return r.json()
     },
+    multiLimites: async (reservatorios) => {
+      const r = await fetch(`${b}/api/otimizador/multi/limites`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reservatorios }),
+      })
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}))
+        throw new Error(err.detail || 'Erro ao buscar período comum')
+      }
+      return r.json()
+    },
     simular: (payload) => fetch(`${b}/api/otimizador/simular`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
     pareto: (payload) => fetch(`${b}/api/otimizador/pareto`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+    multiSimular: (payload) => fetch(`${b}/api/otimizador/multi/simular`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+    multiPareto: (payload) => fetch(`${b}/api/otimizador/multi/pareto`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -226,15 +258,23 @@ function ReservatorioSearch({ lista, value, onChange }) {
   )
 }
 
-function curvasParaFaixas(result, scenario) {
+function curvasParaFaixas(result, scenario, usarFracDireta = false) {
   if (!result?.matriz_curvas?.length) return []
   const labels = scenario.labels || result.faixas_nomes || labelsForBands(scenario.quantidadeFaixas)
   const totalNormal = Number(scenario.durb || 0) + Number(scenario.dsupl || 0)
+  const fracAtiva = (usarFracDireta && Array.isArray(result.frac_durb) && result.frac_durb.length)
+    ? result.frac_durb
+    : scenario.fracDurb
   return result.matriz_curvas.map((curve, idx) => {
     const nivelIdx = idx + 1
-    const vazaoNivel = (Number(scenario.durb || 0) * Number(scenario.fracDurb[nivelIdx] || 0))
-      + (Number(scenario.dsupl || 0) * Number(scenario.fracDsup[nivelIdx] || 0))
-    const racionamento = totalNormal > 0 ? Math.max(0, Math.min(100, (1 - vazaoNivel / totalNormal) * 100)) : 0
+    let racionamento = 0
+    if (usarFracDireta) {
+      racionamento = Math.max(0, Math.min(100, (1 - Number(fracAtiva[nivelIdx] ?? 1)) * 100))
+    } else {
+      const vazaoNivel = (Number(scenario.durb || 0) * Number(scenario.fracDurb[nivelIdx] || 0))
+        + (Number(scenario.dsupl || 0) * Number(scenario.fracDsup[nivelIdx] || 0))
+      racionamento = totalNormal > 0 ? Math.max(0, Math.min(100, (1 - vazaoNivel / totalNormal) * 100)) : 0
+    }
     return {
       Faixa: labels[nivelIdx] || `Faixa ${nivelIdx + 1}`,
       Racionamento: Number(racionamento.toFixed(1)),
@@ -485,6 +525,19 @@ function MetricasSolucao({ s }) {
 export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, darkMode = false }) {
   const api = useMemo(() => makeApi(apiUrl), [apiUrl])
   const [lista, setLista] = useState([])
+  const [resInfo, setResInfo] = useState([])
+  const [presets, setPresets] = useState([])
+  const [escopo, setEscopo] = useState('unico')
+  const [presetMulti, setPresetMulti] = useState('')
+  const [modoMulti, setModoMulti] = useState('Série')
+  const [vazaoConjMulti, setVazaoConjMulti] = useState(0.5)
+  const [atendTransfMulti, setAtendTransfMulti] = useState(100)
+  const [divParcialMulti, setDivParcialMulti] = useState(false)
+  const [multiItens, setMultiItens] = useState([
+    { nome: '', demandaM3s: 0.342, volInicialPct: 50, gatilhoPct: 30, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
+    { nome: '', demandaM3s: 0.272, volInicialPct: 50, gatilhoPct: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
+  ])
+  const [resVisualizadoIdx, setResVisualizadoIdx] = useState(0)
   const [reservatorio, setReservatorio] = useState('')
   const [bounds, setBounds] = useState({ anoMin: 1911, mesMin: 1, anoMax: 2021, mesMax: 12 })
   const [prob, setProb] = useState(0.25)
@@ -493,6 +546,9 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const [populacao, setPopulacao] = useState(80)
   const [geracoes, setGeracoes] = useState(60)
   const [larguraMinima, setLarguraMinima] = useState(5)
+  const [larguraMinimaPso, setLarguraMinimaPso] = useState(0)
+  const [nivelMinPct, setNivelMinPct] = useState(10)
+  const [nivelMaxPct, setNivelMaxPct] = useState(90)
   const [criterioEntrega, setCriterioEntrega] = useState('gradual')
   const [selecaoPorCenario, setSelecaoPorCenario] = useState({})
   const [ninicio, setNinicio] = useState(7)
@@ -511,7 +567,6 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const [zoomDomain, setZoomDomain] = useState(null)
   const levelsChartRef = useRef(null)
   const volumeChartRef = useRef(null)
-  const sideRef = useRef(null)
 
   const scenario = scenarios.find(s => s.id === activeScenarioId) || scenarios[0]
   const resultadoBruto = resultsByScenario[activeScenarioId] || null
@@ -533,37 +588,49 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const progress = progressByScenario[activeScenarioId] || 0
 
   useEffect(() => {
-    const updateSideHeight = () => {
-      const element = sideRef.current
-      if (!element || window.innerWidth <= 720) {
-        element?.style.removeProperty('--opt-side-height')
-        return
-      }
-      const visibleTop = Math.max(16, element.getBoundingClientRect().top)
-      element.style.setProperty('--opt-side-height', `${Math.max(240, window.innerHeight - visibleTop - 60)}px`)
-    }
-    const frame = window.requestAnimationFrame(updateSideHeight)
-    window.addEventListener('resize', updateSideHeight)
-    window.addEventListener('scroll', updateSideHeight, { passive: true })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      window.removeEventListener('resize', updateSideHeight)
-      window.removeEventListener('scroll', updateSideHeight)
-    }
-  }, [msg, result, loading, scenario?.quantidadeFaixas])
-
-  useEffect(() => {
-    api.reservatorios()
-      .then(data => {
+    Promise.all([api.reservatorios(), api.reservatoriosInfo(), api.presets()])
+      .then(([data, info, pr]) => {
         const itens = data.lista || []
         setLista(itens)
+        setResInfo(Array.isArray(info) ? info : [])
+        setPresets(Array.isArray(pr) ? pr : [])
         const doMapa = itens.includes(acudeInicial?.nome) ? acudeInicial.nome : ''
         setReservatorio(prev => doMapa || prev || itens[0] || '')
+        setMultiItens(prev => {
+          if (prev.every(it => it.nome)) return prev
+          const n0 = itens.includes('Quixeramobim') ? 'Quixeramobim' : (itens[0] || '')
+          const n1 = itens.includes('Fogareiro') ? 'Fogareiro' : (itens[1] || itens[0] || '')
+          return [
+            { ...prev[0], nome: prev[0]?.nome || n0 },
+            { ...prev[1], nome: prev[1]?.nome || n1 },
+          ]
+        })
       })
       .catch(e => setMsg({ type: 'error', text: e.message }))
   }, [api])
 
+  const multiNomesKey = multiItens.map(it => it.nome).filter(Boolean).join('|')
+
   useEffect(() => {
+    if (escopo === 'multi') {
+      const nomes = multiItens.map(it => it.nome).filter(Boolean)
+      if (nomes.length < 2) return
+      api.multiLimites(nomes)
+        .then(data => {
+          setBounds({
+            anoMin: data.ano_min ?? 1911,
+            mesMin: data.mes_min ?? 1,
+            anoMax: data.ano_max ?? 2021,
+            mesMax: data.mes_max ?? 12,
+          })
+          setAnoIni(data.ano_min ?? 1911)
+          setMesIni(data.mes_min ?? 1)
+          setAnoFim(data.ano_max ?? 2021)
+          setMesFim(data.mes_max ?? 12)
+        })
+        .catch(() => {})
+      return
+    }
     if (!reservatorio) return
     api.limites(reservatorio)
       .then(data => {
@@ -579,7 +646,79 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
         setMesFim(data.mes_max ?? 12)
       })
       .catch(() => {})
-  }, [api, reservatorio])
+  }, [api, escopo, reservatorio, multiNomesKey])
+
+  const aplicarPresetMulti = (nomePreset) => {
+    setPresetMulti(nomePreset)
+    const p = presets.find(x => x.nome === nomePreset)
+    if (!p) return
+    const modoNorm = String(p.modo || '').toLowerCase().includes('paral') ? 'Paralelo' : 'Série'
+    setModoMulti(modoNorm)
+    setVazaoConjMulti(lpsToM3s(p.vazao_transferencia_lps ?? 0))
+    setAtendTransfMulti(p.atendimento_transferencia_percent ?? 100)
+    const defsFaixas = defaultsForBands(scenario?.quantidadeFaixas || 4)
+    const novos = (p.reservatorios || []).slice(0, 4).map((cod, idx) => {
+      const info = resInfo.find(r => String(r.COD) === String(cod) || r.CORPO === cod)
+      const defs = p.defaults?.[String(cod)] || {}
+      return {
+        nome: info?.CORPO || String(cod),
+        demandaM3s: lpsToM3s(defs.demanda_lps ?? 0),
+        volInicialPct: defs.vol_inicial_percent ?? 50,
+        gatilhoPct: defs.gatilho_percent ?? (idx === 0 ? 30 : 0),
+        fracDurb: [...defsFaixas.fracDurb],
+        garantiaReq: [...defsFaixas.garantiaReq],
+      }
+    })
+    if (novos.length >= 2) setMultiItens(novos)
+  }
+
+  const updateMultiItem = (idx, patch) => {
+    setPresetMulti('')
+    setMultiItens(prev => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)))
+  }
+
+  const setMultiArray = (resIdx, field, nivelIdx, value) => {
+    setMultiItens(prev => prev.map((it, i) => {
+      if (i !== resIdx) return it
+      const arr = [...(it[field] || defaultsForBands(scenario.quantidadeFaixas)[field])]
+      arr[nivelIdx] = value
+      return { ...it, [field]: arr }
+    }))
+  }
+
+  const copiarParametrosDoPrimeiro = (resIdx) => {
+    setMultiItens(prev => {
+      const ref = prev[0]
+      if (!ref) return prev
+      return prev.map((it, i) => (i === resIdx ? {
+        ...it,
+        fracDurb: [...(ref.fracDurb || defaultsForBands(scenario.quantidadeFaixas).fracDurb)],
+        garantiaReq: [...(ref.garantiaReq || defaultsForBands(scenario.quantidadeFaixas).garantiaReq)],
+      } : it))
+    })
+  }
+
+  const addMultiItem = () => {
+    if (multiItens.length >= 4) return
+    const usados = new Set(multiItens.map(it => it.nome))
+    const prox = lista.find(n => !usados.has(n)) || lista[0] || ''
+    const defsFaixas = defaultsForBands(scenario?.quantidadeFaixas || 4)
+    setPresetMulti('')
+    setMultiItens(prev => [...prev, {
+      nome: prox,
+      demandaM3s: 0.05,
+      volInicialPct: 50,
+      gatilhoPct: 0,
+      fracDurb: [...defsFaixas.fracDurb],
+      garantiaReq: [...defsFaixas.garantiaReq],
+    }])
+  }
+
+  const removeMultiItem = (idx) => {
+    if (multiItens.length <= 2) return
+    setPresetMulti('')
+    setMultiItens(prev => prev.filter((_, i) => i !== idx))
+  }
 
   const updateScenario = (updater) => {
     setScenarios(prev => prev.map(item => {
@@ -620,23 +759,26 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
 
   const setQuantidadeFaixas = (value) => {
     const quantidadeFaixas = Math.min(MAX_FAIXAS, Math.max(2, Number(value) || 2))
-    updateScenario(prev => {
-      const defaults = defaultsForBands(quantidadeFaixas)
-      const resize = (values, fallback) => Array.from(
+    const defaults = defaultsForBands(quantidadeFaixas)
+    const resize = (values, fallback) => Array.from(
+      { length: quantidadeFaixas },
+      (_, index) => Number(values?.[index] ?? fallback[index])
+    )
+    updateScenario(prev => ({
+      quantidadeFaixas,
+      labels: Array.from(
         { length: quantidadeFaixas },
-        (_, index) => Number(values?.[index] ?? fallback[index])
-      )
-      return {
-        quantidadeFaixas,
-        labels: Array.from(
-          { length: quantidadeFaixas },
-          (_, index) => prev.labels?.[index] ?? defaults.labels[index]
-        ),
-        fracDurb: resize(prev.fracDurb, defaults.fracDurb),
-        fracDsup: resize(prev.fracDsup, defaults.fracDsup),
-        garantiaReq: resize(prev.garantiaReq, defaults.garantiaReq),
-      }
-    })
+        (_, index) => prev.labels?.[index] ?? defaults.labels[index]
+      ),
+      fracDurb: resize(prev.fracDurb, defaults.fracDurb),
+      fracDsup: resize(prev.fracDsup, defaults.fracDsup),
+      garantiaReq: resize(prev.garantiaReq, defaults.garantiaReq),
+    }))
+    setMultiItens(prev => prev.map(it => ({
+      ...it,
+      fracDurb: resize(it.fracDurb, defaults.fracDurb),
+      garantiaReq: resize(it.garantiaReq, defaults.garantiaReq),
+    })))
     setResultsByScenario(prev => ({ ...prev, [activeScenarioId]: null }))
     setZoomDomain(null)
   }
@@ -667,7 +809,20 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   }
 
   const handleRun = async () => {
-    if (!reservatorio) return
+    const modoMultiAtivo = escopo === 'multi'
+    if (!modoMultiAtivo && !reservatorio) return
+    if (modoMultiAtivo) {
+      if (multiItens.length < 2 || multiItens.some(it => !it.nome)) {
+        setMsg({ type: 'error', text: 'Selecione pelo menos 2 reservatórios para a otimização multi-reservatório.' })
+        return
+      }
+      const demandaTotalSistema = multiItens.reduce((acc, it) => acc + (Number(it.demandaM3s) || 0), 0)
+        + (modoMulti === 'Paralelo' ? (Number(vazaoConjMulti) || 0) : 0)
+      if (demandaTotalSistema <= 0) {
+        setMsg({ type: 'error', text: 'Informe ao menos uma demanda (ou demanda conjunta em Paralelo) maior que zero.' })
+        return
+      }
+    }
     const nomesConfigurados = (scenario.labels || []).map(label => String(label).trim())
     if (nomesConfigurados.length !== scenario.quantidadeFaixas || nomesConfigurados.some(nome => !nome)) {
       setMsg({ type: 'error', text: 'Preencha o nome de todos os níveis de operação.' })
@@ -683,32 +838,75 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
     setProgressByScenario(prev => ({ ...prev, [scenarioId]: 0 }))
     setResultsByScenario(prev => ({ ...prev, [scenarioId]: null }))
     setSelecaoPorCenario(prev => ({ ...prev, [scenarioId]: undefined }))
+    setResVisualizadoIdx(0)
     setMsg(null)
     setZoomDomain(null)
 
     const usarPareto = metodo === 'nsga2'
-    const comum = {
-      cenario_id: scenarioId,
-      reservatorio,
-      prob,
-      ninicio,
-      mes_inicio: mesIni,
-      ano_inicio: anoIni,
-      mes_fim: mesFim,
-      ano_fim: anoFim,
-      durb_m3s: scenarioSnapshot.durb,
-      dsupl_m3s: scenarioSnapshot.dsupl,
-      frac_durb: scenarioSnapshot.fracDurb,
-      frac_dsup: scenarioSnapshot.fracDsup,
-      quantidade_faixas: scenarioSnapshot.quantidadeFaixas,
-      faixas_nomes: nomesConfigurados,
+    const nMin = Math.min(85, Math.max(5, Number(nivelMinPct) || 10)) / 100
+    const nMax = Math.min(98, Math.max(nMin * 100 + 5, Number(nivelMaxPct) || 90)) / 100
+    const largPso = Math.min(25, Math.max(0, Number(larguraMinimaPso) || 0)) / 100
+    const largPareto = Math.min(25, Math.max(0, Number(larguraMinima) || 0)) / 100
+    let responsePromise
+    if (modoMultiAtivo) {
+      const defs = defaultsForBands(scenarioSnapshot.quantidadeFaixas)
+      const comumMulti = {
+        cenario_id: scenarioId,
+        modo: modoMulti,
+        vazao_conjunta_m3s: Math.max(0, Number(vazaoConjMulti) || 0),
+        atendimento_transferencia: Math.min(100, Math.max(0, Number(atendTransfMulti) || 100)),
+        divisao_parcial_paralelo: Boolean(divParcialMulti),
+        reservatorios: multiItens.map(it => ({
+          nome: it.nome,
+          demanda_m3s: Math.max(0, Number(it.demandaM3s) || 0),
+          vol_inicial_percent: Math.min(100, Math.max(0, Number(it.volInicialPct) || 50)),
+          gatilho_percent: Math.min(100, Math.max(0, Number(it.gatilhoPct) || 0)),
+          frac_durb: (it.fracDurb?.length === scenarioSnapshot.quantidadeFaixas) ? it.fracDurb : defs.fracDurb,
+          garantia_req: (it.garantiaReq?.length === scenarioSnapshot.quantidadeFaixas) ? it.garantiaReq : defs.garantiaReq,
+        })),
+        prob,
+        ninicio,
+        mes_inicio: mesIni,
+        ano_inicio: anoIni,
+        mes_fim: mesFim,
+        ano_fim: anoFim,
+        frac_durb: (multiItens[0]?.fracDurb?.length === scenarioSnapshot.quantidadeFaixas) ? multiItens[0].fracDurb : scenarioSnapshot.fracDurb,
+        quantidade_faixas: scenarioSnapshot.quantidadeFaixas,
+        faixas_nomes: nomesConfigurados,
+        nivel_min: nMin,
+        nivel_max: nMax,
+      }
+      const payloadMulti = usarPareto
+        ? { ...comumMulti, populacao, geracoes, seed: 1, largura_minima: largPareto, criterio_entrega: criterioEntrega }
+        : { ...comumMulti, iters, largura_minima: largPso, garantia_req: (multiItens[0]?.garantiaReq?.length === scenarioSnapshot.quantidadeFaixas) ? multiItens[0].garantiaReq : scenarioSnapshot.garantiaReq }
+      responsePromise = usarPareto ? api.multiPareto(payloadMulti) : api.multiSimular(payloadMulti)
+    } else {
+      const comum = {
+        cenario_id: scenarioId,
+        reservatorio,
+        prob,
+        ninicio,
+        mes_inicio: mesIni,
+        ano_inicio: anoIni,
+        mes_fim: mesFim,
+        ano_fim: anoFim,
+        durb_m3s: scenarioSnapshot.durb,
+        dsupl_m3s: scenarioSnapshot.dsupl,
+        frac_durb: scenarioSnapshot.fracDurb,
+        frac_dsup: scenarioSnapshot.fracDsup,
+        quantidade_faixas: scenarioSnapshot.quantidadeFaixas,
+        faixas_nomes: nomesConfigurados,
+        nivel_min: nMin,
+        nivel_max: nMax,
+      }
+      const payload = usarPareto
+        ? { ...comum, populacao, geracoes, seed: 1, largura_minima: largPareto, criterio_entrega: criterioEntrega }
+        : { ...comum, iters, largura_minima: largPso, garantia_req: scenarioSnapshot.garantiaReq }
+      responsePromise = usarPareto ? api.pareto(payload) : api.simular(payload)
     }
-    const payload = usarPareto
-      ? { ...comum, populacao, geracoes, seed: 1, largura_minima: Math.min(25, Math.max(0, Number(larguraMinima) || 0)) / 100, criterio_entrega: criterioEntrega }
-      : { ...comum, iters, garantia_req: scenarioSnapshot.garantiaReq }
 
     try {
-      const response = await (usarPareto ? api.pareto(payload) : api.simular(payload))
+      const response = await responsePromise
       if (!response.ok || !response.body) throw new Error('Falha ao iniciar otimização')
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
@@ -744,7 +942,48 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
     }
   }
 
+  const isMultiResult = Boolean(resultadoBruto?.multi && result?.reservatorios?.length)
+  const resListaResult = isMultiResult ? result.reservatorios : []
+  const idxResVis = Math.min(Math.max(0, resVisualizadoIdx), Math.max(0, resListaResult.length - 1))
+  const resAtivoResult = isMultiResult ? resListaResult[idxResVis] : null
+  const resultVisualizado = isMultiResult && resAtivoResult
+    ? {
+        ...resAtivoResult,
+        mes_inicio: resultadoBruto.mes_inicio,
+        ano_inicio: resultadoBruto.ano_inicio,
+        faixas_nomes: result.faixas_nomes,
+      }
+    : result
+  const nomeVisualizado = isMultiResult
+    ? (resAtivoResult?.nome || resListaResult.map(r => r.nome).join(' + '))
+    : (resultadoBruto?.reservatorio || reservatorio)
+
   const apply = () => {
+    if (isMultiResult) {
+      onApplyCurvas?.({
+        id: Date.now(),
+        multi: true,
+        modo: resultadoBruto.modo || modoMulti,
+        vazao_conjunta: resultadoBruto.vazao_conjunta_m3s ?? vazaoConjMulti,
+        atendimento_transferencia: resultadoBruto.atendimento_transferencia ?? atendTransfMulti,
+        divisao_parcial_paralelo: Boolean(resultadoBruto.divisao_parcial_paralelo),
+        periodo: {
+          mes_inicial: MESES[(resultadoBruto.mes_inicio || mesIni || 1) - 1] || 'JAN',
+          ano_inicial: resultadoBruto.ano_inicio ?? anoIni,
+          mes_final: MESES[(resultadoBruto.mes_fim || mesFim || 12) - 1] || 'DEZ',
+          ano_final: resultadoBruto.ano_fim ?? anoFim,
+        },
+        reservatorio: resListaResult.map(r => r.nome).join(' + '),
+        reservatorios: resListaResult.map(r => ({
+          ...r,
+          faixas: curvasParaFaixas(r, scenario, true),
+        })),
+        result,
+        scenario,
+      })
+      setMsg({ type: 'success', text: 'Sistema multi-reservatório e curvas otimizadas enviados ao Simulador.' })
+      return
+    }
     const faixas = curvasParaFaixas(result, scenario)
     onApplyCurvas?.({
       id: Date.now(),
@@ -759,19 +998,40 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const labelsAtivos = scenario?.labels || result?.faixas_nomes || labelsForBands(scenario?.quantidadeFaixas)
   const coresAtivas = CURVE_COLORS.map((_, i) => corNivel(scenario, i))
 
-  const performanceRows = () => labelsAtivos.map((label, i) => {
-    const vazaoTotal = (Number(scenario.durb || 0) * Number(scenario.fracDurb[i] || 0))
-      + (Number(scenario.dsupl || 0) * Number(scenario.fracDsup[i] || 0))
-    return {
-      'Nível Operacional': label,
-      'Vazão Total (L/s)': Number((vazaoTotal * 1000).toFixed(3)),
-      ...(isPareto ? {} : { 'Garantia Requerida': Number(((Number(scenario.garantiaReq[i] || 0)) * 100).toFixed(2)) }),
-      'Garantia Obtida': Number(((Number(result?.garantias_obtidas?.[i] || 0)) * 100).toFixed(2)),
+  const performanceRows = () => {
+    if (isMultiResult && resAtivoResult) {
+      const fracRes = resAtivoResult.frac_durb || multiItens[idxResVis]?.fracDurb || scenario.fracDurb
+      const reqRes = resAtivoResult.garantias_requeridas || multiItens[idxResVis]?.garantiaReq || scenario.garantiaReq
+      const obtRes = resAtivoResult.garantias_obtidas || result?.garantias_obtidas || []
+      const demBase = Number(resAtivoResult.demanda_m3s || 0)
+        + (resultadoBruto.modo === 'Paralelo' && idxResVis === 0 ? Number(resultadoBruto.vazao_conjunta_m3s || 0) : 0)
+      return labelsAtivos.map((label, i) => ({
+        'Nível Operacional': label,
+        'Vazão Total (L/s)': Number((demBase * Number(fracRes[i] || 0) * 1000).toFixed(3)),
+        ...(isPareto ? {} : { 'Garantia Requerida': Number(((Number(reqRes[i] || 0)) * 100).toFixed(2)) }),
+        'Garantia Obtida': Number(((Number(obtRes[i] || 0)) * 100).toFixed(2)),
+        _exigida: Number(reqRes[i] || 0),
+        _obtida: Number(obtRes[i] || 0),
+      }))
     }
-  })
+    return labelsAtivos.map((label, i) => {
+      const vazaoTotal = (Number(scenario.durb || 0) * Number(scenario.fracDurb[i] || 0))
+        + (Number(scenario.dsupl || 0) * Number(scenario.fracDsup[i] || 0))
+      const exigida = Number(scenario.garantiaReq[i] || 0)
+      const obtida = Number(result?.garantias_obtidas?.[i] || 0)
+      return {
+        'Nível Operacional': label,
+        'Vazão Total (L/s)': Number((vazaoTotal * 1000).toFixed(3)),
+        ...(isPareto ? {} : { 'Garantia Requerida': Number((exigida * 100).toFixed(2)) }),
+        'Garantia Obtida': Number((obtida * 100).toFixed(2)),
+        _exigida: exigida,
+        _obtida: obtida,
+      }
+    })
+  }
 
   const nomesResultado = result?.faixas_nomes || labelsForBands(scenario?.quantidadeFaixas)
-  const simulationRows = () => (result?.simulacao_historica || []).map(d => ({
+  const simulationRows = () => (resultVisualizado?.simulacao_historica || []).map(d => ({
     'Mês/Ano': d.Data,
     'Armazenamento Inicial (hm³)': Number(d['Armazenamento Inicial'] || 0),
     'Armazenamento Final (hm³)': Number(d['Armazenamento Final'] || 0),
@@ -802,26 +1062,26 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   }))
 
   const exportCurvesCSV = () => {
-    if (!result?.matriz_curvas) return
+    if (!resultVisualizado?.matriz_curvas) return
     let csv = `Mês;${labelsAtivos.slice(1).join(';')}\n`
     MESES.forEach((mes, i) => {
-      csv += `${mes};${result.matriz_curvas.map(curve => (Number(curve[i] || 0) * 100).toFixed(2)).join(';')}\n`
+      csv += `${mes};${resultVisualizado.matriz_curvas.map(curve => (Number(curve[i] || 0) * 100).toFixed(2)).join(';')}\n`
     })
-    downloadText(`curvas_${safeName(reservatorio)}.csv`, csv)
+    downloadText(`curvas_${safeName(nomeVisualizado)}.csv`, csv)
   }
 
   const exportVolumesCSV = () => {
-    if (!result?.volumes_historicos?.length) return
+    if (!resultVisualizado?.volumes_historicos?.length) return
     let csv = 'Data;Volume Absoluto (hm³);Volume Percentual (%)\n'
-    const simMesIni = result.mes_inicio ?? mesIni
-    const simAnoIni = result.ano_inicio ?? anoIni
-    const cap = result.capacidade_hm3 || 1
-    result.volumes_historicos.forEach((vol, index) => {
+    const simMesIni = resultVisualizado.mes_inicio ?? mesIni
+    const simAnoIni = resultVisualizado.ano_inicio ?? anoIni
+    const cap = resultVisualizado.capacidade_hm3 || 1
+    resultVisualizado.volumes_historicos.forEach((vol, index) => {
       const mesDoAno = (simMesIni - 1 + index) % 12
       const anoAtual = simAnoIni + Math.floor((simMesIni - 1 + index) / 12)
       csv += `${MESES[mesDoAno]}/${anoAtual};${Number(vol).toFixed(2)};${((Number(vol) / cap) * 100).toFixed(2)}\n`
     })
-    downloadText(`volumes_${safeName(reservatorio)}.csv`, csv)
+    downloadText(`volumes_${safeName(nomeVisualizado)}.csv`, csv)
   }
 
   const exportSimulationExcel = () => {
@@ -829,15 +1089,26 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
     if (!rows.length) return
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Simulação')
-    XLSX.writeFile(wb, `simulacao_${safeName(reservatorio)}.xlsx`)
+    XLSX.writeFile(wb, `simulacao_${safeName(nomeVisualizado)}.xlsx`)
   }
 
   const exportOptimizationExcel = () => {
     if (!result) return
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(performanceRows()), 'Desempenho')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(curvasParaFaixas(result, scenario)), 'Curvas')
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildHistoricalVolumeData(result, mesIni, anoIni, labelsAtivos).map(d => ({
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(performanceRows().map(({ _exigida, _obtida, ...limpo }) => limpo)),
+      'Desempenho',
+    )
+    if (isMultiResult) {
+      resListaResult.forEach((rItem, idx) => {
+        const prefix = `R${idx + 1}_${String(rItem.nome || '').replace(/[\\/?*[\]:]/g, '').slice(0, 18)}`
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(curvasParaFaixas(rItem, scenario, true)), `${prefix}_Curvas`.slice(0, 31))
+      })
+    } else {
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(curvasParaFaixas(result, scenario)), 'Curvas')
+    }
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildHistoricalVolumeData(resultVisualizado, mesIni, anoIni, labelsAtivos).map(d => ({
       Data: d.data,
       'Volume Percentual (%)': d.origVol,
       Estado: labelsAtivos[d.origEstado],
@@ -845,7 +1116,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
     const rows = simulationRows()
     if (rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Simulação')
     if (isPareto) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(paretoRows()), 'Fronteira de Pareto')
-    XLSX.writeFile(wb, `otimizacao_${safeName(reservatorio)}.xlsx`)
+    XLSX.writeFile(wb, `otimizacao_${safeName(nomeVisualizado)}.xlsx`)
   }
 
   const exportOptimizationReport = async () => {
@@ -920,8 +1191,8 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
       setMsg({ type: 'error', text: `Falha ao gerar relat\u00f3rio: ${error.message}` })
     }
   }
-  const chartModel = buildBandChartData(result?.matriz_curvas, labelsAtivos)
-  const chartDataVolume = buildHistoricalVolumeData(result, mesIni, anoIni, labelsAtivos)
+  const chartModel = buildBandChartData(resultVisualizado?.matriz_curvas, labelsAtivos)
+  const chartDataVolume = buildHistoricalVolumeData(resultVisualizado, mesIni, anoIni, labelsAtivos)
   const bandZoom = useBoxZoom(chartModel.data, 'mes')
   const activeDataVolume = zoomDomain ? chartDataVolume.slice(zoomDomain.start, zoomDomain.end + 1) : chartDataVolume
 
@@ -945,17 +1216,17 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   }
 
   return (
-    <div className={`sim-root ${darkMode ? 'opt-dark' : ''}`} style={{ minHeight: 600, padding: '18px 26px 48px' }}>
+    <div className={`sim-root ${darkMode ? 'opt-dark' : ''}`} style={{ minHeight: '100vh', padding: 0 }}>
       <style>{`.sim-root{--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--blue-pale:#dde8f8;--red:#d94040;--red-pale:#fde8e8;--yellow:#d4a017;--yellow-pale:#fef3cd;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--card-2:#fff;--campo:#fff;--grade:#dbe3ea;--faixa-normal:#2a9d8f;--faixa-alerta:#d4a017;--faixa-seca:#e07b2a;--faixa-severa:#d94040;--sucesso:#10b981;--erro:#ef4444;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.opt-layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}.opt-side{position:sticky;top:16px;background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}.opt-side-head{font-size:14px;font-weight:900;margin-bottom:12px;display:flex;gap:8px;align-items:center}.opt-section{border-top:1.5px solid var(--border-light);padding-top:10px}.opt-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:800;cursor:pointer}.opt-primary{background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff}.opt-ghost{background:#fff;color:var(--text-mid);border:1.5px solid var(--border)}@keyframes opt-spin{to{transform:rotate(360deg)}}.opt-spin{animation:opt-spin 1.1s linear infinite}@media(max-width:920px){.opt-layout{grid-template-columns:1fr}.opt-side{position:relative;top:0}}`}</style>
       <style>{`.opt-layout{grid-template-columns:340px minmax(0,1fr);gap:0}.opt-side{position:sticky;top:12px;background:#fff;border:1px solid #cbd5e1;border-radius:0;box-shadow:0 10px 24px rgba(15,23,42,.12);padding:0;overflow:hidden;font-family:'Fira Code','Consolas',monospace}.opt-side-top{padding:16px;border-bottom:1px solid #cbd5e1;display:flex;flex-direction:column;gap:14px;background:#fff}.opt-side-body{padding:16px;display:flex;flex-direction:column;gap:22px;background:#fff}.opt-label{display:block;font-size:10px;text-transform:uppercase;color:#475569;font-weight:700;margin-bottom:5px}.opt-label.center{text-align:center}.opt-control-row{display:flex;align-items:center;gap:12px}.opt-control-row input[type=range]{flex:1;accent-color:#0ea5e9}.opt-mini{width:64px;text-align:center}.opt-select-wide{width:80%;margin:0 auto;display:block}.opt-period-row{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:8px}.opt-period-name{width:42px;font-size:9px;text-transform:uppercase;color:#64748b}.opt-period-fields{display:flex;gap:4px}.opt-month{width:86px}.opt-year{width:86px;text-align:center}.opt-tabbar{display:flex;overflow-x:auto;border-bottom:1px solid #cbd5e1;background:#f1f5f9}.opt-tab{border:0;border-right:1px solid #cbd5e1;background:#fff;color:#0284c7;font:700 12px 'Fira Code','Consolas',monospace;padding:10px 16px}.opt-grid2{display:grid;grid-template-columns:1fr 1fr;gap:32px}.opt-matrix-title{text-align:center;font-size:10px;text-transform:uppercase;color:#475569;font-weight:700;margin:0 0 8px}.opt-matrix-labels,.opt-matrix{display:grid;grid-template-columns:repeat(4,1fr)}.opt-matrix-labels span{font-size:9px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.opt-matrix{border:1px solid #cbd5e1;border-radius:4px;overflow:hidden}.opt-matrix input{border:0;border-right:1px solid #cbd5e1;background:#f1f5f9;text-align:center;font:12px 'Fira Code','Consolas',monospace;padding:7px 4px;min-width:0}.opt-matrix input:last-child{border-right:0}.opt-run{width:100%;padding:12px;border-radius:6px;background:#0284c7;color:#fff;font:800 12px 'Fira Code','Consolas',monospace;text-transform:uppercase;letter-spacing:.08em}.opt-side select,.opt-side input[type=number]{border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;border-radius:4px;font:12px 'Fira Code','Consolas',monospace;padding:7px 8px}.opt-perm-table{width:100%;border-collapse:collapse;font:12px 'Fira Code','Consolas',monospace;text-align:center}.opt-perm-table th{color:#64748b;font-size:11px;font-weight:800;padding:8px 6px}.opt-perm-table td{border-top:1px solid #e2e8f0;padding:8px 6px;color:#334155}.opt-perm-table td:first-child{text-align:left;font-weight:800}.opt-section-title{font:800 12px 'Fira Code','Consolas',monospace;text-transform:uppercase;color:#475569;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:8px}@media(max-width:920px){.opt-layout{grid-template-columns:1fr;gap:16px}.opt-side{position:relative;top:0;border-radius:var(--radius)}}`}</style>
       <style>{`.opt-dark{${VARS_ESCURO}}.opt-side,.opt-side-top,.opt-side-body,.opt-tab{background:var(--card);color:var(--text);font-family:'Fira Sans',sans-serif}.opt-side{border-color:var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}.opt-side-top,.opt-tabbar{border-color:var(--border)}.opt-tabbar{background:var(--bg)}.opt-tab{border-color:var(--border);color:var(--orange-deep)}.opt-label,.opt-period-name,.opt-matrix-title,.opt-perm-table th,.opt-section-title{color:var(--text-light);font-family:'Fira Sans',sans-serif}.opt-matrix,.opt-side select,.opt-side input[type=number]{border-color:var(--border);background:var(--campo);color:var(--text);font-family:'Fira Sans',sans-serif}.opt-matrix input{border-color:var(--border);background:var(--campo);color:var(--text);font-family:'Fira Sans',sans-serif}.opt-dark option{background:var(--card);color:var(--text)}.opt-control-row input[type=range]{accent-color:var(--orange)}.opt-run{background:linear-gradient(135deg,var(--orange),var(--orange-deep));font-family:'Fira Sans',sans-serif}.opt-perm-table{font-family:'Fira Sans',sans-serif}.opt-perm-table td{border-color:var(--border-light);color:var(--text-mid)}.opt-section-title{border-color:var(--border-light)}.opt-dark .recharts-default-tooltip{background:var(--card)!important;border-color:var(--border)!important;color:var(--text)!important}`}</style>
       <style>{`.opt-search{position:relative;width:88%;margin:0 auto}.opt-search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-light);pointer-events:none}.opt-search-input{width:100%;border:1.5px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);padding:9px 10px 9px 30px;font:12px 'Fira Sans',sans-serif;outline:none}.opt-search-input:focus{border-color:var(--orange-deep);box-shadow:0 0 0 3px var(--orange-pale)}.opt-search-menu{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 4px);max-height:210px;overflow:auto;border:1.5px solid var(--border);border-radius:8px;background:var(--card);box-shadow:var(--shadow);padding:4px}.opt-search-item{display:block;width:100%;text-align:left;border:0;border-radius:6px;background:transparent;color:var(--text);padding:8px 9px;font:700 11.5px 'Fira Sans',sans-serif;cursor:pointer}.opt-search-item:hover{background:var(--orange-pale);color:var(--orange-deep)}.opt-input-card{border:1.5px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--card) 82%,var(--bg));padding:12px}.opt-demand-grid{display:grid;grid-template-columns:1fr;gap:12px}.opt-demand-input{width:100%;text-align:center;border-radius:8px!important;padding:10px!important;font-size:13px!important;font-weight:800!important}.opt-hydro-select{width:100%;text-align:left}.opt-tab{display:inline-flex;align-items:center;gap:7px}.opt-tab.active{background:var(--orange-pale);color:var(--orange-deep)}.opt-tab-add{border:0;background:transparent;color:var(--text-light);padding:9px 12px;cursor:pointer}.opt-tab-add:hover{color:var(--orange-deep);background:var(--orange-pale)}.opt-tab-close{border:0;background:transparent;color:inherit;padding:0;line-height:0;cursor:pointer;opacity:.7}.opt-tab-close:hover{opacity:1;color:var(--red)}.opt-dark .opt-ghost{background:var(--card);color:var(--text-light);border-color:var(--border)}.opt-dark .opt-ghost:hover{background:var(--orange-pale);color:var(--orange-deep);border-color:var(--orange-deep)}`}</style>
       <style>{`.opt-side,.opt-side-top,.opt-side-body,.opt-tab,.opt-btn,.opt-label,.opt-period-name,.opt-matrix-title,.opt-perm-table,.opt-section-title,.opt-search-input,.opt-search-item,.opt-side select,.opt-side input[type=number],.opt-matrix input,.opt-run{font-family:'Fira Sans',sans-serif}.opt-input-card{background:transparent!important;border:0!important;border-radius:0!important;padding:0!important}.opt-side-body{gap:18px}.opt-matrix-title{color:var(--text-light);letter-spacing:0}.opt-matrix-labels{gap:4px;margin-bottom:4px}.opt-matrix-labels span{font-family:'Fira Sans',sans-serif;font-weight:800}.opt-demand-input,.opt-side select,.opt-side input[type=number],.opt-matrix input{border-radius:var(--radius-xs)!important}.opt-matrix{gap:4px;border:0!important;border-radius:0!important;background:transparent!important;overflow:visible}.opt-matrix input{background:var(--card);color:var(--text);border:1.5px solid var(--border)!important;box-shadow:none!important;padding:8px 4px}.opt-matrix input:last-child{border-right:1.5px solid var(--border)!important}.sim-root:not(.opt-dark) .opt-side{background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}.sim-root:not(.opt-dark) .opt-side-top,.sim-root:not(.opt-dark) .opt-side-body{background:var(--card);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tabbar{background:var(--card);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tab{background:transparent;color:var(--text-light);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tab.active,.sim-root:not(.opt-dark) .opt-tab-add:hover{background:var(--orange-pale);color:var(--orange-deep)}.sim-root:not(.opt-dark) .opt-search-input,.sim-root:not(.opt-dark) .opt-search-menu{background:var(--card);color:var(--text);border-color:var(--border)}.sim-root:not(.opt-dark) .opt-search-item{color:var(--text)}.sim-root:not(.opt-dark) .opt-search-item:hover{background:var(--orange-pale);color:var(--orange-deep)}.sim-root:not(.opt-dark) .opt-side select,.sim-root:not(.opt-dark) .opt-side input[type=number],.sim-root:not(.opt-dark) .opt-matrix input{background:var(--card);color:var(--text);border-color:var(--border)!important}.sim-root:not(.opt-dark) .opt-ghost{background:var(--card);color:var(--text-mid);border-color:var(--border)}.opt-dark .opt-side select,.opt-dark .opt-side input[type=number],.opt-dark .opt-matrix input{background:var(--campo);color:var(--text);border-color:var(--border)!important}`}</style>
 
-      <style>{`.opt-side{position:sticky!important;top:calc(var(--topo-h, 0px) + 14px)!important;height:var(--opt-side-height,calc(100vh - 190px));max-height:var(--opt-side-height,calc(100vh - 190px));display:flex;flex-direction:column;overflow:hidden!important}.opt-side-scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.opt-side-scroll::-webkit-scrollbar{width:8px}.opt-side-scroll::-webkit-scrollbar-thumb{background:var(--border);border:2px solid var(--card);border-radius:8px}.opt-run-dock{flex:none;padding:12px 16px 16px;border-top:1.5px solid var(--border-light);background:var(--card);position:relative;z-index:2}.opt-run-dock .opt-run{margin:0}.opt-band-names{display:flex;flex-direction:column;gap:6px;margin:10px auto 0;width:88%}.opt-band-name-row{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:7px}.opt-band-cor{position:relative;display:block;width:14px;height:14px;border-radius:50%;cursor:pointer;box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--border);transition:transform .15s}.opt-band-cor:hover{transform:scale(1.2)}.opt-band-cor:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--orange-deep)}.opt-band-name-row .opt-band-cor input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0}.opt-band-reset{justify-self:start;background:none;border:0;padding:2px 0;color:var(--orange-deep);font:700 10.5px 'Fira Sans',sans-serif;cursor:pointer;text-decoration:underline}.opt-band-dot{width:8px;height:8px;border-radius:50%;display:block}.opt-band-name-row input{width:100%;min-width:0;border:1.5px solid var(--border);border-radius:var(--radius-xs);background:var(--card);color:var(--text);font:700 11px 'Fira Sans',sans-serif;padding:7px 8px;outline:none}.opt-band-name-row input:focus{border-color:var(--orange-deep);box-shadow:0 0 0 2px var(--orange-pale)}.opt-dark .opt-band-name-row input{background:var(--campo);color:var(--text);border-color:var(--border)}.opt-metodo{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border:1.5px solid var(--border);border-radius:9px;background:var(--bg)}.opt-metodo-btn{border:0;border-radius:6px;background:transparent;color:var(--text-light);font:800 10.5px 'Fira Sans',sans-serif;padding:7px 4px;cursor:pointer}.opt-metodo-btn.active{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 4px rgba(0,0,0,.12)}.opt-metodo-desc{margin:6px 2px 0;font-size:10.5px;line-height:1.4;color:var(--text-light);text-align:center}.opt-pareto-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px}.opt-pareto-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1.5px solid var(--border);border-left:4px solid var(--cor-destaque);border-radius:var(--radius-sm);background:var(--card);color:var(--text);padding:9px 11px;cursor:pointer;font-family:'Fira Sans',sans-serif}.opt-pareto-card:hover:not(:disabled){border-color:var(--cor-destaque)}.opt-pareto-card.active{background:color-mix(in srgb,var(--cor-destaque) 12%,var(--card));border-color:var(--cor-destaque)}.opt-pareto-card:disabled{opacity:.6;cursor:default}.opt-pareto-card.ref{cursor:default;border-style:dashed;border-left-style:solid}.opt-pareto-card-title{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:900;color:var(--cor-destaque)}.opt-pareto-card-text{font-size:10.5px;line-height:1.4;color:var(--text-mid)}.opt-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:4px 0 14px}.opt-metrica{display:flex;flex-direction:column;gap:2px;border:1.5px solid var(--border-light);border-radius:var(--radius-sm);padding:8px 10px}.opt-metrica-rotulo{font-size:9.5px;font-weight:800;text-transform:uppercase;color:var(--text-light)}.opt-metrica strong{font-size:15px;color:var(--text)}.opt-metrica-detalhe{font-size:10px;color:var(--text-light)}.opt-btn:disabled{opacity:.45;cursor:default}@media(min-width:721px){.opt-layout{grid-template-columns:340px minmax(0,1fr)!important}}@media(max-width:720px){.opt-side{position:relative!important;top:0!important;height:auto;max-height:none;overflow:visible!important}.opt-side-scroll{overflow:visible;scrollbar-gutter:auto}}`}</style>
-      <style>{`.opt-side{border:1.5px solid var(--border)!important;border-radius:12px!important;box-shadow:var(--shadow)!important;font-family:'Fira Sans',sans-serif!important;background:var(--card)!important}.opt-side-top{padding:20px 18px 14px!important}.opt-side .opt-label,.opt-side .opt-label.center{display:block;text-align:left!important;text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important;margin:0 0 6px!important}.opt-side-top>div+div{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}.opt-side input:not([type=range]):not([type=checkbox]):not([type=radio]),.opt-side select{min-height:36px;border:1px solid var(--border)!important;border-radius:8px!important;background:var(--campo)!important;color:var(--text)!important;font:500 13px 'Fira Sans',sans-serif!important}.opt-side input:focus,.opt-side select:focus{border-color:var(--orange)!important;box-shadow:0 0 0 3px rgba(3,105,161,.16)!important;outline:none}.opt-side .opt-search{width:100%!important}.opt-side .opt-matrix-title,.opt-side .opt-section-title,.opt-side .opt-period-name{text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important}.opt-side .opt-run{min-height:44px!important;border-radius:8px!important;background:var(--orange)!important;color:#fff!important;font:700 13.5px 'Fira Sans',sans-serif!important;text-transform:none!important;letter-spacing:0!important;box-shadow:none!important}.opt-side .opt-run:hover:not(:disabled){background:var(--orange-deep)!important}.app-dark .opt-side .opt-run{color:#082f49!important}.opt-side .opt-metodo-btn{font:600 12px 'Fira Sans',sans-serif!important;text-transform:none!important}`}</style>
+      <style>{`.opt-side{position:sticky!important;top:var(--topo-h, 0px)!important;height:calc(100vh - var(--topo-h, 0px))!important;max-height:calc(100vh - var(--topo-h, 0px))!important;display:flex;flex-direction:column;overflow:hidden!important}.opt-side-scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.opt-side-scroll::-webkit-scrollbar{width:8px}.opt-side-scroll::-webkit-scrollbar-thumb{background:var(--border);border:2px solid var(--card);border-radius:8px}.opt-run-dock{flex:none;padding:12px 16px 16px;border-top:1.5px solid var(--border-light);background:var(--card);position:relative;z-index:2}.opt-run-dock .opt-run{margin:0}.opt-band-names{display:flex;flex-direction:column;gap:6px;margin:10px auto 0;width:88%}.opt-band-name-row{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:7px}.opt-band-cor{position:relative;display:block;width:14px;height:14px;border-radius:50%;cursor:pointer;box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--border);transition:transform .15s}.opt-band-cor:hover{transform:scale(1.2)}.opt-band-cor:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--orange-deep)}.opt-band-name-row .opt-band-cor input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0}.opt-band-reset{justify-self:start;background:none;border:0;padding:2px 0;color:var(--orange-deep);font:700 10.5px 'Fira Sans',sans-serif;cursor:pointer;text-decoration:underline}.opt-band-dot{width:8px;height:8px;border-radius:50%;display:block}.opt-band-name-row input{width:100%;min-width:0;border:1.5px solid var(--border);border-radius:var(--radius-xs);background:var(--card);color:var(--text);font:700 11px 'Fira Sans',sans-serif;padding:7px 8px;outline:none}.opt-band-name-row input:focus{border-color:var(--orange-deep);box-shadow:0 0 0 2px var(--orange-pale)}.opt-dark .opt-band-name-row input{background:var(--campo);color:var(--text);border-color:var(--border)}.opt-metodo{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border:1.5px solid var(--border);border-radius:9px;background:var(--bg)}.opt-metodo-btn{border:0;border-radius:6px;background:transparent;color:var(--text-light);font:800 10.5px 'Fira Sans',sans-serif;padding:7px 4px;cursor:pointer}.opt-metodo-btn.active{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 4px rgba(0,0,0,.12)}.opt-metodo-desc{margin:6px 2px 0;font-size:10.5px;line-height:1.4;color:var(--text-light);text-align:center}.opt-pareto-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px}.opt-pareto-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1.5px solid var(--border);border-left:4px solid var(--cor-destaque);border-radius:var(--radius-sm);background:var(--card);color:var(--text);padding:9px 11px;cursor:pointer;font-family:'Fira Sans',sans-serif}.opt-pareto-card:hover:not(:disabled){border-color:var(--cor-destaque)}.opt-pareto-card.active{background:color-mix(in srgb,var(--cor-destaque) 12%,var(--card));border-color:var(--cor-destaque)}.opt-pareto-card:disabled{opacity:.6;cursor:default}.opt-pareto-card.ref{cursor:default;border-style:dashed;border-left-style:solid}.opt-pareto-card-title{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:900;color:var(--cor-destaque)}.opt-pareto-card-text{font-size:10.5px;line-height:1.4;color:var(--text-mid)}.opt-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:4px 0 14px}.opt-metrica{display:flex;flex-direction:column;gap:2px;border:1.5px solid var(--border-light);border-radius:var(--radius-sm);padding:8px 10px}.opt-metrica-rotulo{font-size:9.5px;font-weight:800;text-transform:uppercase;color:var(--text-light)}.opt-metrica strong{font-size:15px;color:var(--text)}.opt-metrica-detalhe{font-size:10px;color:var(--text-light)}.opt-btn:disabled{opacity:.45;cursor:default}@media(min-width:921px){.opt-layout{grid-template-columns:340px minmax(0,1fr)!important;gap:0!important}}@media(max-width:920px){.opt-layout{grid-template-columns:1fr!important;gap:0!important}.opt-side{position:static!important;top:0!important;height:auto!important;max-height:none!important;overflow:visible!important;border-right:0!important;border-bottom:1px solid var(--border)!important}.opt-side-scroll{overflow:visible;scrollbar-gutter:auto}}`}</style>
+      <style>{`.opt-side{border:0!important;border-right:1px solid var(--border)!important;border-radius:0!important;box-shadow:none!important;font-family:'Fira Sans',sans-serif!important;background:var(--card)!important}.opt-side-top{padding:20px 18px 14px!important}.opt-side .opt-label,.opt-side .opt-label.center{display:block;text-align:left!important;text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important;margin:0 0 6px!important}.opt-side-top>div+div{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}.opt-side input:not([type=range]):not([type=checkbox]):not([type=radio]),.opt-side select{min-height:36px;border:1px solid var(--border)!important;border-radius:8px!important;background:var(--campo)!important;color:var(--text)!important;font:500 13px 'Fira Sans',sans-serif!important}.opt-side input:focus,.opt-side select:focus{border-color:var(--orange)!important;box-shadow:0 0 0 3px rgba(3,105,161,.16)!important;outline:none}.opt-side .opt-search{width:100%!important}.opt-side .opt-matrix-title,.opt-side .opt-section-title,.opt-side .opt-period-name{text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important}.opt-side .opt-run{min-height:44px!important;border-radius:8px!important;background:var(--orange)!important;color:#fff!important;font:700 13.5px 'Fira Sans',sans-serif!important;text-transform:none!important;letter-spacing:0!important;box-shadow:none!important}.opt-side .opt-run:hover:not(:disabled){background:var(--orange-deep)!important}.app-dark .opt-side .opt-run{color:#082f49!important}.opt-side .opt-metodo-btn{font:600 12px 'Fira Sans',sans-serif!important;text-transform:none!important}`}</style>
 
-      <div className="mod-topo" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div className="mod-topo" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 3 }}>
             <Activity size={21} color="var(--orange)" />
@@ -979,20 +1250,123 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
         </div>
       </div>
 
-      {msg && (
-        <div style={{ marginBottom: 12, padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, background: msg.type === 'success' ? 'var(--teal-pale)' : 'var(--red-pale)', color: msg.type === 'success' ? 'var(--teal)' : 'var(--red)' }}>
-          {msg.type === 'success' ? '✓' : '×'} {msg.text}
-        </div>
-      )}
-
       <div className="opt-layout">
-        <aside className="opt-side" ref={sideRef}>
+        <aside className="opt-side">
           <div className="opt-side-scroll">
           <div className="opt-side-top">
             <div>
-              <div className="cfg-cab"><div className="cfg-titulo">Configurar otimização</div><div className="cfg-sub">Escolha o reservatório e o método; as curvas-guia calculadas podem ser enviadas ao simulador.</div></div>
-              <label className="opt-label center">Reservatório</label>
-              <ReservatorioSearch lista={lista} value={reservatorio} onChange={setReservatorio} />
+              <div className="cfg-cab"><div className="cfg-titulo">Configurar otimização</div><div className="cfg-sub">Otimize curvas-guia para um reservatório ou para sistemas multi-reservatório (Série/Paralelo).</div></div>
+              <label className="opt-label center">Escopo do sistema</label>
+              <div className="opt-metodo" role="radiogroup" aria-label="Escopo da otimização" style={{ marginBottom: 12 }}>
+                <button type="button" role="radio" aria-checked={escopo === 'unico'}
+                  className={`opt-metodo-btn ${escopo === 'unico' ? 'active' : ''}`}
+                  onClick={() => setEscopo('unico')}>
+                  Reservatório único
+                </button>
+                <button type="button" role="radio" aria-checked={escopo === 'multi'}
+                  className={`opt-metodo-btn ${escopo === 'multi' ? 'active' : ''}`}
+                  onClick={() => setEscopo('multi')}>
+                  Multi-reservatório
+                </button>
+              </div>
+
+              {escopo === 'unico' ? (
+                <>
+                  <label className="opt-label center">Reservatório</label>
+                  <ReservatorioSearch lista={lista} value={reservatorio} onChange={setReservatorio} />
+                </>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {presets.length > 0 && (
+                    <div>
+                      <label className="opt-label">Hidrossistema pré-configurado</label>
+                      <select value={presetMulti} onChange={e => aplicarPresetMulti(e.target.value)} style={{ width: '100%' }}>
+                        <option value="">Configuração manual...</option>
+                        {presets.map(p => <option key={p.nome} value={p.nome}>{p.nome} ({p.modo})</option>)}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="opt-label">Modo de operação</label>
+                    <div className="opt-metodo" role="radiogroup" aria-label="Modo multi-reservatório">
+                      {['Série', 'Paralelo'].map(m => (
+                        <button key={m} type="button" role="radio" aria-checked={modoMulti === m}
+                          className={`opt-metodo-btn ${modoMulti === m ? 'active' : ''}`}
+                          onClick={() => { setPresetMulti(''); setModoMulti(m) }}>
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="opt-metodo-desc">
+                      {modoMulti === 'Série'
+                        ? '1º reservatório = receptor; os seguintes transferem água quando o receptor cair abaixo do gatilho.'
+                        : 'A demanda conjunta começa no 1º reservatório e migra para o seguinte ao atingir o gatilho.'}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="opt-label">{modoMulti === 'Série' ? 'Vazão de transferência (L/s)' : 'Demanda conjunta (L/s)'}</label>
+                    <input type="number" min="0" step="10" value={m3sToLps(vazaoConjMulti)}
+                      onChange={e => { setPresetMulti(''); setVazaoConjMulti(lpsToM3s(e.target.value)) }} style={{ width: '100%' }} />
+                  </div>
+
+                  {modoMulti === 'Série' ? (
+                    <div>
+                      <label className="opt-label">Atendimento da transferência (%)</label>
+                      <input type="number" min="0" max="100" step="5" value={atendTransfMulti}
+                        onChange={e => setAtendTransfMulti(Number(e.target.value))} style={{ width: '100%' }} />
+                    </div>
+                  ) : (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-mid)', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={divParcialMulti} onChange={e => setDivParcialMulti(e.target.checked)} />
+                      Divisão parcial da demanda conjunta
+                    </label>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <label className="opt-label" style={{ marginBottom: 0 }}>Reservatórios ({multiItens.length}/4)</label>
+                    {multiItens.map((it, idx) => (
+                      <div key={idx} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 9, background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--orange-deep)' }}>
+                            {idx + 1}. {modoMulti === 'Série' ? (idx === 0 ? 'Receptor (jusante)' : 'Fornecedor (montante)') : (idx === 0 ? 'Principal' : 'Apoio')}
+                          </span>
+                          {multiItens.length > 2 && (
+                            <button type="button" onClick={() => removeMultiItem(idx)} aria-label={`Remover reservatório ${idx + 1}`}
+                              style={{ border: 0, background: 'transparent', color: 'var(--text-light)', cursor: 'pointer', padding: 2 }}>
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                        <ReservatorioSearch lista={lista} value={it.nome} onChange={nome => updateMultiItem(idx, { nome })} />
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Dem. (L/s)</span>
+                            <input type="number" min="0" step="10" value={m3sToLps(it.demandaM3s)}
+                              onChange={e => updateMultiItem(idx, { demandaM3s: lpsToM3s(e.target.value) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                          </label>
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Vol. ini. (%)</span>
+                            <input type="number" min="0" max="100" step="5" value={it.volInicialPct}
+                              onChange={e => updateMultiItem(idx, { volInicialPct: Number(e.target.value) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                          </label>
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Gatilho (%)</span>
+                            <input type="number" min="0" max="100" step="5" value={it.gatilhoPct}
+                              onChange={e => updateMultiItem(idx, { gatilhoPct: Number(e.target.value) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                    {multiItens.length < 4 && (
+                      <button type="button" className="opt-btn opt-ghost" onClick={addMultiItem} style={{ width: '100%', padding: '7px 10px', fontSize: 11.5 }}>
+                        <Plus size={13} /> Adicionar reservatório
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1017,13 +1391,33 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             </div>
 
             {metodo === 'pso' ? (
-              <div>
-                <label className="opt-label">Iterações PSO</label>
-                <div className="opt-control-row">
-                  <input type="range" min="10" max="500" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
-                  <input className="opt-mini" type="number" min="10" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
+              <>
+                <div>
+                  <label className="opt-label">Iterações PSO</label>
+                  <div className="opt-control-row">
+                    <input type="range" min="10" max="500" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
+                    <input className="opt-mini" type="number" min="10" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
+                  </div>
                 </div>
-              </div>
+                <div>
+                  <label className="opt-label">Limites das faixas (% do volume)</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Mín. (%)</span>
+                      <input type="number" min="5" max="85" step="1" value={nivelMinPct} onChange={e => setNivelMinPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Máx. (%)</span>
+                      <input type="number" min="15" max="98" step="1" value={nivelMaxPct} onChange={e => setNivelMaxPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Larg. mín.</span>
+                      <input type="number" min="0" max="25" step="1" value={larguraMinimaPso} onChange={e => setLarguraMinimaPso(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                    </label>
+                  </div>
+                  <p className="opt-metodo-desc">Intervalo de busca dos níveis meta (padrão 10% a 90%) e distância mínima opcional entre faixas vizinhas.</p>
+                </div>
+              </>
             ) : (
               <>
                 <div>
@@ -1053,6 +1447,17 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                   </div>
                 </div>
                 <div>
+                  <label className="opt-label">Limites das faixas (% do volume)</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Limite mínimo (%)</span>
+                      <input type="number" min="5" max="85" step="1" value={nivelMinPct} onChange={e => setNivelMinPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Limite máximo (%)</span>
+                      <input type="number" min="15" max="98" step="1" value={nivelMaxPct} onChange={e => setNivelMaxPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                    </label>
+                  </div>
                   <label className="opt-label">Largura mínima de cada nível (% do volume)</label>
                   <div className="opt-control-row">
                     <input type="range" min="0" max="20" step="1" value={larguraMinima} onChange={e => setLarguraMinima(Number(e.target.value))} />
@@ -1148,46 +1553,104 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
           </div>
 
           <div className="opt-side-body">
-            <div className="opt-input-card opt-demand-grid">
-              <label>
-                <span className="opt-label center">Demanda (L/s)</span>
-                <input className="opt-demand-input" type="number" min="0" step="10" value={m3sToLps(scenario.durb)} onChange={e => updateScenario({ durb: lpsToM3s(e.target.value) })} />
-              </label>
-            </div>
+            {escopo === 'unico' ? (
+              <>
+                <div className="opt-input-card opt-demand-grid">
+                  <label>
+                    <span className="opt-label center">Demanda (L/s)</span>
+                    <input className="opt-demand-input" type="number" min="0" step="10" value={m3sToLps(scenario.durb)} onChange={e => updateScenario({ durb: lpsToM3s(e.target.value) })} />
+                  </label>
+                </div>
 
-            {metodo === 'pso' && (
-            <div className="opt-input-card">
-              <p className="opt-matrix-title">Garantias requeridas (%)</p>
-              <div className="opt-matrix-labels" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>{labelsAtivos.map((label, i) => <span key={label} style={{ color: coresAtivas[i] }}>{label}</span>)}</div>
-              <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
-                {scenario.garantiaReq.map((v, i) => (
-                  <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))} onChange={e => setArray('garantiaReq', i, Number(e.target.value) / 100)} />
-                ))}
-              </div>
-            </div>
+                {metodo === 'pso' && (
+                <div className="opt-input-card">
+                  <p className="opt-matrix-title">Garantias requeridas (%)</p>
+                  <div className="opt-matrix-labels" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>{labelsAtivos.map((label, i) => <span key={label} style={{ color: coresAtivas[i] }}>{label}</span>)}</div>
+                  <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
+                    {scenario.garantiaReq.map((v, i) => (
+                      <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))} onChange={e => setArray('garantiaReq', i, Number(e.target.value) / 100)} />
+                    ))}
+                  </div>
+                </div>
+                )}
+
+                <div className="opt-input-card">
+                  <p className="opt-matrix-title">Atendimento da demanda (%)</p>
+                  <div className="opt-matrix-labels" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>{labelsAtivos.map((label, i) => <span key={label} style={{ color: coresAtivas[i] }}>{label}</span>)}</div>
+                  <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
+                    {scenario.fracDurb.map((v, i) => (
+                      <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))} onChange={e => setArray('fracDurb', i, Number(e.target.value) / 100)} />
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              multiItens.map((it, resIdx) => {
+                const defs = defaultsForBands(scenario.quantidadeFaixas)
+                const garArr = (it.garantiaReq?.length === scenario.quantidadeFaixas) ? it.garantiaReq : defs.garantiaReq
+                const fracArr = (it.fracDurb?.length === scenario.quantidadeFaixas) ? it.fracDurb : defs.fracDurb
+                return (
+                  <div key={resIdx} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, background: 'var(--bg)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--orange-deep)' }}>
+                        {resIdx + 1}. {it.nome || `Reservatório ${resIdx + 1}`}
+                      </span>
+                      {resIdx > 0 && (
+                        <button type="button" className="opt-band-reset" onClick={() => copiarParametrosDoPrimeiro(resIdx)}>
+                          Copiar do 1º
+                        </button>
+                      )}
+                    </div>
+
+                    {metodo === 'pso' && (
+                      <div className="opt-input-card">
+                        <p className="opt-matrix-title">Garantias requeridas (%)</p>
+                        <div className="opt-matrix-labels" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
+                          {labelsAtivos.map((label, i) => <span key={label} style={{ color: coresAtivas[i] }}>{label}</span>)}
+                        </div>
+                        <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
+                          {garArr.map((v, i) => (
+                            <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))}
+                              onChange={e => setMultiArray(resIdx, 'garantiaReq', i, Number(e.target.value) / 100)} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="opt-input-card">
+                      <p className="opt-matrix-title">Atendimento da demanda (%)</p>
+                      <div className="opt-matrix-labels" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
+                        {labelsAtivos.map((label, i) => <span key={label} style={{ color: coresAtivas[i] }}>{label}</span>)}
+                      </div>
+                      <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
+                        {fracArr.map((v, i) => (
+                          <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))}
+                            onChange={e => setMultiArray(resIdx, 'fracDurb', i, Number(e.target.value) / 100)} />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })
             )}
-
-            <div className="opt-input-card">
-              <p className="opt-matrix-title">Atendimento da demanda (%)</p>
-              <div className="opt-matrix" style={{ gridTemplateColumns: `repeat(${labelsAtivos.length}, minmax(0, 1fr))` }}>
-                {scenario.fracDurb.map((v, i) => (
-                  <input key={i} type="number" step="1" min="0" max="100" value={Number((v * 100).toFixed(1))} onChange={e => setArray('fracDurb', i, Number(e.target.value) / 100)} />
-                ))}
-              </div>
-            </div>
 
           </div>
           </div>
 
           <div className="opt-run-dock">
-            <button className="opt-btn opt-run" onClick={handleRun} disabled={loading || !reservatorio} style={{ opacity: loading ? 0.7 : 1 }}>
+            <button className="opt-btn opt-run" onClick={handleRun} disabled={loading || (escopo === 'unico' ? !reservatorio : multiItens.some(it => !it.nome))} style={{ opacity: loading ? 0.7 : 1 }}>
               {loading ? <RefreshCw size={14} className="opt-spin" /> : <Play size={14} />}
-              {loading ? `Otimizando ${progress}%` : 'Otimizar cenário'}
+              {loading ? `Otimizando ${progress}%` : (escopo === 'multi' ? 'Otimizar sistema multi-reservatório' : 'Otimizar cenário')}
             </button>
           </div>
         </aside>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="cfg-conteudo">
+          {msg && (
+            <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, background: msg.type === 'success' ? 'var(--teal-pale)' : 'var(--red-pale)', color: msg.type === 'success' ? 'var(--teal)' : 'var(--red)' }}>
+              {msg.type === 'success' ? '✓' : '×'} {msg.text}
+            </div>
+          )}
           {!result && !loading && (
             <Card style={{ padding: 48, textAlign: 'center' }}>
               <Database size={32} color="var(--orange)" style={{ opacity: 0.4, marginBottom: 10 }} />
@@ -1209,11 +1672,64 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
           {result && !loading && (
             <>
               {isPareto && <ParetoPanel dados={resultadoBruto} selecionada={selecionada} onSelect={selecionarSolucao} />}
+
+              {isMultiResult && (
+                <Card style={{ padding: 16 }}>
+                  <div className="opt-section-title">
+                    Desempenho do hidrossistema ({resultadoBruto.modo} · {resListaResult.map(r => r.nome).join(' + ')})
+                  </div>
+                  <MetricasSolucao s={result} />
+                  {resultadoBruto.referencia_sem_racionamento && !isPareto && (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-light)', marginBottom: 10 }}>
+                      Sem níveis meta: <strong style={{ color: 'var(--text)' }}>{resultadoBruto.referencia_sem_racionamento.meses_falha} meses com falha</strong> ({num(resultadoBruto.referencia_sem_racionamento.garantia_percent)}% de garantia, {num(resultadoBruto.referencia_sem_racionamento.entregue_percent)}% da demanda entregue).
+                    </div>
+                  )}
+                  <table className="opt-perm-table">
+                    <thead>
+                      <tr>
+                        <th style={{ textAlign: 'left' }}>Reservatório</th>
+                        <th>Capacidade (hm³)</th>
+                        <th>Demanda (L/s)</th>
+                        <th>Meses c/ falha</th>
+                        <th>Garantia</th>
+                        <th>Entregue (hm³)</th>
+                        <th>Vol. mín.</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resListaResult.map((rItem, idx) => (
+                        <tr key={rItem.nome} onClick={() => { setResVisualizadoIdx(idx); setZoomDomain(null) }} style={{ cursor: 'pointer', background: idx === idxResVis ? 'var(--orange-pale)' : 'transparent' }}>
+                          <td style={{ color: idx === idxResVis ? 'var(--orange-deep)' : 'var(--text)' }}>{rItem.nome}</td>
+                          <td>{num(rItem.capacidade_hm3, 2)}</td>
+                          <td>{num(m3sToLps(rItem.demanda_m3s), 1)}</td>
+                          <td>{rItem.meses_falha}</td>
+                          <td style={{ fontWeight: 800 }}>{num(rItem.garantia_percent, 2)}%</td>
+                          <td>{num(rItem.entregue_hm3, 2)}</td>
+                          <td>{num(rItem.volume_minimo_percent, 1)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Card>
+              )}
+
               <Card style={{ padding: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 900, marginBottom: 12 }}>
-                  <CheckCircle2 size={16} color="var(--teal)" /> {isPareto ? `Curvas da solução ${selecionada + 1} — ${resultadoBruto.reservatorio || reservatorio}` : `Resultado para ${reservatorio}`}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13.5, fontWeight: 900, marginBottom: 12 }}>
+                  <CheckCircle2 size={16} color="var(--teal)" /> {isPareto ? `Curvas da solução ${selecionada + 1} — ${nomeVisualizado}` : `Resultado para ${nomeVisualizado}`}
+                  {isMultiResult && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginLeft: 'auto' }}>
+                      {resListaResult.map((rItem, idx) => (
+                        <button key={rItem.nome} type="button"
+                          onClick={() => { setResVisualizadoIdx(idx); setZoomDomain(null) }}
+                          className={`opt-btn ${idx === idxResVis ? 'opt-primary' : 'opt-ghost'}`}
+                          style={{ padding: '5px 10px', fontSize: 11 }}>
+                          {rItem.nome}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {bandZoom.isZoomed && (
-                    <button className="opt-btn opt-ghost" onClick={bandZoom.reset} style={{ marginLeft: 'auto', padding: '6px 10px', fontSize: 10 }}>
+                    <button className="opt-btn opt-ghost" onClick={bandZoom.reset} style={{ marginLeft: isMultiResult ? 0 : 'auto', padding: '6px 10px', fontSize: 10 }}>
                       Resetar Zoom
                     </button>
                   )}
@@ -1236,8 +1752,8 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
               </Card>
 
               <Card style={{ padding: 16 }}>
-                <div className="opt-section-title">Desempenho e Vazões</div>
-                {isPareto && <MetricasSolucao s={result} />}
+                <div className="opt-section-title">{isMultiResult ? `Desempenho e Vazões — ${nomeVisualizado}` : 'Desempenho e Vazões'}</div>
+                {isPareto && !isMultiResult && <MetricasSolucao s={result} />}
                 <table className="opt-perm-table">
                   <thead>
                     <tr>
@@ -1248,19 +1764,17 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                     </tr>
                   </thead>
                   <tbody>
-                    {labelsAtivos.map((label, i) => {
-                      const vazaoTotal = (Number(scenario.durb || 0) * Number(scenario.fracDurb[i] || 0))
-                        + (Number(scenario.dsupl || 0) * Number(scenario.fracDsup[i] || 0))
-                      const exigida = Number(scenario.garantiaReq[i] || 0)
-                      const obtida = Number(result.garantias_obtidas?.[i] || 0)
+                    {performanceRows().map((row, i) => {
+                      const exigida = row._exigida
+                      const obtida = row._obtida
                       const ok = obtida >= exigida - 0.01
                       return (
-                        <tr key={label}>
+                        <tr key={row['Nível Operacional']}>
                           <td style={{ color: coresAtivas[i], display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span style={{ width: 8, height: 8, borderRadius: 999, background: coresAtivas[i], display: 'inline-block' }} />
-                            {label}
+                            {row['Nível Operacional']}
                           </td>
-                          <td>{(vazaoTotal * 1000).toFixed(1)}</td>
+                          <td>{Number(row['Vazão Total (L/s)']).toFixed(1)}</td>
                           {!isPareto && <td>{pct(exigida)}</td>}
                           <td style={{ color: isPareto ? 'var(--text)' : ok ? 'var(--sucesso)' : 'var(--erro)', fontWeight: 900 }}>{pct(obtida)}</td>
                         </tr>
@@ -1306,7 +1820,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
               )}
 
               <Card style={{ padding: 16, overflow: 'hidden' }}>
-                <div className="opt-section-title">Valores das Curvas (% do Volume)</div>
+                <div className="opt-section-title">Valores das Curvas (% do Volume){isMultiResult ? ` — ${nomeVisualizado}` : ''}</div>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                   <thead>
                     <tr style={{ background: 'var(--bg)' }}>
@@ -1315,7 +1829,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                     </tr>
                   </thead>
                   <tbody>
-                    {curvasParaFaixas(result, scenario).map((f, i) => (
+                    {curvasParaFaixas(resultVisualizado, scenario, isMultiResult).map((f, i) => (
                       <tr key={f.Faixa}>
                         <td style={{ padding: 9, borderTop: '1px solid var(--border-light)', fontWeight: 900, color: coresAtivas[i + 1] || coresAtivas[0] }}>{f.Faixa}</td>
                         {MESES.map(m => <td key={m} style={{ padding: 9, borderTop: '1px solid var(--border-light)', textAlign: 'center' }}>{f[m]}</td>)}

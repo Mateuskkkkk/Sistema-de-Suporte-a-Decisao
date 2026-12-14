@@ -102,10 +102,9 @@ const CSS = `
   }
   .sim-root .sim-invalid { border-color: var(--red) !important; background: var(--red-pale) !important; }
   .sim-erro-campo { font-size: 10px; color: var(--red); margin-top: 3px; font-weight: 600; line-height: 1.3; }
-  .sim-layout { padding: 14px 26px 0; display: grid; grid-template-columns: 295px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .sim-config-card { position: sticky; top: calc(var(--topo-h, 0px) + 14px); max-height: calc(100vh - var(--topo-h, 0px) - 92px); overflow-y: auto; }
-  .sim-layout.recolhido { grid-template-columns: minmax(0, 1fr); }
+  .sim-layout { padding: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0; align-items: start; }
   .sim-config-card { counter-reset: passo; }
+  .sim-layout.recolhido { grid-template-columns: minmax(0, 1fr); }
   .sim-passo { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; color: var(--text); margin: 16px -18px 10px; padding: 14px 18px 0; border-top: 1px solid var(--border); }
   .sim-passo::before { counter-increment: passo; content: counter(passo); width: 22px; height: 22px; border-radius: 50%; background: var(--orange-pale); color: var(--orange-deep); font-size: 11.5px; font-weight: 800; display: inline-grid; place-items: center; flex: none; }
   .sim-passo svg { display: none; }
@@ -125,10 +124,9 @@ const CSS = `
   .sim-resumo-dado { font-size: 11.5px; color: var(--text-light); }
   .sim-resumo-dado strong { color: var(--text); font-weight: 700; }
   .sim-header { padding: 18px 26px 0; }
-  @media (max-width: 900px) {
-    .sim-layout { grid-template-columns: minmax(0, 1fr); padding: 12px 12px 0; }
-    .sim-config-card { position: static; max-height: none; overflow: visible; }
-    .sim-header { padding: 14px 12px 0; }
+  @media (max-width: 920px) {
+    .sim-layout { grid-template-columns: minmax(0, 1fr); padding: 0; }
+    .sim-header { padding: 14px 12px 12px; }
     .sim-root .recharts-legend-wrapper { font-size: 9px !important; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -2063,7 +2061,45 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
   const [avisoArquivo,setAvisoArquivo]=useState(null)
 
   useEffect(() => {
-    if (!appliedCurvas?.reservatorio || !resList.length) return
+    if (!appliedCurvas || !resList.length) return
+    if (appliedCurvas.multi && appliedCurvas.reservatorios?.length) {
+      const novos = appliedCurvas.reservatorios.map(r => {
+        const f = resList.find(x => String(x.COD) === String(r.cod) || x.CORPO === r.nome)
+        const capacidade = getCapacidadeHm3(f) || Number(r.capacidade_hm3 || 0)
+        const volPct = Number(r.vol_inicial_percent ?? 50)
+        const demanda1 = Math.max(0, Number(r.demanda_m3s || 0))
+        return {
+          ...ITEM_VAZIO,
+          nome: f?.CORPO || r.nome,
+          cod: f?.COD || r.cod || r.nome,
+          capacidade,
+          est_evap: f?.['Est. Evap.'] || r.est_evap || '',
+          volPct,
+          vol_inicial: capacidade * volPct / 100,
+          demanda1,
+          demanda: demanda1,
+          gatilho: Number(r.gatilho_percent ?? 0),
+        }
+      })
+      setPresetSel('')
+      setCenarioHidrossistema(null)
+      setModo(appliedCurvas.modo || 'Série')
+      setModoLocked(false)
+      setVazaoConj(m3sToLps(appliedCurvas.vazao_conjunta ?? 0))
+      setAtendimentoTransferencia(appliedCurvas.atendimento_transferencia ?? 100)
+      setDivisaoParcialParalelo(Boolean(appliedCurvas.divisao_parcial_paralelo))
+      if (appliedCurvas.periodo) {
+        setMesIni(appliedCurvas.periodo.mes_inicial || 'JAN')
+        setAnoIni(appliedCurvas.periodo.ano_inicial ?? 1911)
+        setMesFim(appliedCurvas.periodo.mes_final || 'DEZ')
+        setAnoFim(appliedCurvas.periodo.ano_final ?? 2021)
+      }
+      setItems(novos)
+      onResChange && onResChange(novos)
+      onReset && onReset({ keepCurvas: true })
+      return
+    }
+    if (!appliedCurvas.reservatorio) return
     const f = resList.find(r => r.CORPO === appliedCurvas.reservatorio || String(r.COD) === String(appliedCurvas.reservatorio))
     const demanda1 = Math.max(0, Number(appliedCurvas.scenario?.durb || 0) + Number(appliedCurvas.scenario?.dsupl || 0))
     const item = {
@@ -2273,7 +2309,7 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
   const bloqueado = loading || validacao.temErro && tentouEnviar
 
   return (
-    <Card className="sim-config-card" style={{padding:'20px 18px 0'}}>
+    <aside className="cfg-painel sim-config-card" style={{padding:'20px 18px 0'}}>
       <div className="cfg-cab">
         <div className="cfg-titulo">Configurar simulação</div>
         <div className="cfg-sub">Siga as etapas e gere a simulação. Açude: <strong>{items[0]?.nome||'nenhum selecionado'}</strong></div>
@@ -2411,7 +2447,7 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
           {loading?'Simulando…':'Gerar simulação'}
         </button>
       </div>
-    </Card>
+    </aside>
   )
 }
 
@@ -2524,7 +2560,22 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
   const [planoSecasSession, setPlanoSecasSession] = useState({})
 
   useEffect(() => {
-    if (!curvasOtimizadas?.reservatorio || !curvasOtimizadas?.faixas?.length) return
+    if (!curvasOtimizadas) return
+    if (curvasOtimizadas.multi && curvasOtimizadas.reservatorios?.length) {
+      setPlanoSecasSession(prev => {
+        const next = { ...prev }
+        curvasOtimizadas.reservatorios.forEach(r => {
+          if (r.faixas?.length) {
+            if (r.cod) next[String(r.cod)] = r.faixas
+            if (r.nome) next[r.nome] = r.faixas
+          }
+        })
+        return next
+      })
+      setActiveTab('meta')
+      return
+    }
+    if (!curvasOtimizadas.reservatorio || !curvasOtimizadas.faixas?.length) return
     setPlanoSecasSession(prev => ({
       ...prev,
       [curvasOtimizadas.reservatorio]: curvasOtimizadas.faixas,
@@ -2666,7 +2717,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
   const temCurvaOtimizada = Boolean(curvasOtimizadas?.reservatorio)
 
   return (
-    <div className={`sim-root ${darkMode ? 'app-dark' : ''}`} style={{minHeight:600,paddingBottom:48}}>
+    <div className={`sim-root ${darkMode ? 'app-dark' : ''}`} style={{minHeight:'100vh'}}>
       <style>{CSS}</style>
       <style>{CSS_ESCURO}</style>
 
@@ -2735,7 +2786,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         <ConfigPanel resList={resList} presets={presets} estacoesEvap={estacoesEvap} onImportPersonalizado={(nome_arquivo, conteudo_base64)=>api.analisarPersonalizado({nome_arquivo, conteudo_base64})} onSimulate={handleSimulate} loading={loading} onResChange={setActiveRes} onReset={handleReset} onPresetApply={handlePresetApply} appliedCurvas={curvasOtimizadas} acudeInicial={acudeInicial} obterExtrasConfig={obterExtrasConfig} onAbrirConfig={handleAbrirConfig}/>
         </div>
 
-        <div style={{display:'flex',flexDirection:'column',gap:12,minWidth:0}}>
+        <div className="cfg-conteudo">
 
           {(activeTab==='padrao' || activeTab==='meta')&&(
             <>

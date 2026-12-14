@@ -71,6 +71,8 @@ class ParetoPayload(BaseModel):
     # distância mínima entre curvas vizinhas, em fração da capacidade, em todos os meses;
     # sem ela o NSGA-II tende a espremer os níveis intermediários (ir direto do Normal ao mais severo)
     largura_minima: float = Field(0.05, ge=0.0, le=0.25)
+    nivel_min: float = Field(NIVEL_MIN, ge=0.05, le=0.85)
+    nivel_max: float = Field(NIVEL_MAX, ge=0.15, le=0.98)
     criterio_entrega: Literal["gradual", "total"] = "gradual"
     populacao: int = Field(80, ge=20, le=400)
     geracoes: int = Field(60, ge=5, le=500)
@@ -183,7 +185,7 @@ class ProblemaNiveisMeta(Problem):
     def __init__(self, dados):
         self.d = dados
         n_var = len(dados["ret_vec_hm3"]) - 1
-        super().__init__(n_var=n_var, n_obj=2, n_ieq_constr=3, xl=NIVEL_MIN, xu=NIVEL_MAX)
+        super().__init__(n_var=n_var, n_obj=2, n_ieq_constr=3, xl=dados["nivel_min"], xu=dados["nivel_max"])
 
     def curvas(self, x):
         d = self.d
@@ -234,6 +236,8 @@ def preparar_dados(payload: ParetoPayload):
         "evap_ano": np.concatenate([evap_ano_12[k:], evap_ano_12[:k]]),
         "ninicio": int(payload.ninicio), "mes_inicio": int(payload.mes_inicio),
         "largura_minima": float(payload.largura_minima),
+        "nivel_min": float(payload.nivel_min),
+        "nivel_max": float(payload.nivel_max),
         "criterio_entrega": payload.criterio_entrega,
     }
 

@@ -17,6 +17,7 @@ from importacao_personalizada import analisar_arquivo_personalizado
 from optimizer_engine import router as otimizador_router
 from previsao_knn_api import router as previsao_knn_router
 from otimizador_pareto import router as pareto_router
+from otimizador_multi import router as multi_otimizador_router
 from relatorio_pdf import gerar_relatorio_pdf
 from simulador import (  # noqa: F401  (reexportados para os testes e scripts)
     FOGAREIRO_QUIXERAMOBIM_CENARIO_1,
@@ -50,6 +51,7 @@ app.add_middleware(
 
 app.include_router(otimizador_router)
 app.include_router(pareto_router)
+app.include_router(multi_otimizador_router)
 app.include_router(previsao_knn_router)
 
 # banco de dados ao lado deste arquivo, independentemente da pasta de execução

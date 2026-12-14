@@ -14,7 +14,7 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    "main", "simulador", "optimizer_engine", "otimizador_pareto",
+    "main", "simulador", "optimizer_engine", "otimizador_pareto", "otimizador_multi",
     "previsao_knn", "previsao_knn_api", "importacao_personalizada", "relatorio_pdf",
     "uvicorn.logging",
     "uvicorn.loops", "uvicorn.loops.auto", "uvicorn.loops.asyncio",
