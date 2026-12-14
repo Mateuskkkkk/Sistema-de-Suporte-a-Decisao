@@ -2610,7 +2610,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
 
               {!loading&&resultados&&(
                 <>
-                  <div id="sim-anchor"/>
+                  <div id="sim-anchor" style={{scrollMarginTop:'calc(var(--topo-h, 0px) + 14px)'}}/>
                   <PainelResultados resultados={resultados} simMeta={simMeta} cenarioA={cenarioA} resultTab={resultTab} onResultTab={setResultTab} configRecolhida={configRecolhida} onAlternarConfig={alternarConfig}/>
                 </>
               )}
