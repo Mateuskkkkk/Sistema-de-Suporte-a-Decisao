@@ -182,8 +182,7 @@ Os testes incluem os resultados de referência do TCC (por exemplo, 142 meses de
 
 ## Versão Desktop
 
-Para gerar um programa para Windows que abre o sistema numa janela própria, sem
-servidor nem internet, veja [desktop/README.md](desktop/README.md).
+Os pacotes prontos para Windows, macOS e Linux (sem precisar instalar Python ou Node.js) estão disponíveis na aba [Releases](https://github.com/Mateuskkkkk/Sistema-de-Suporte-a-Decisao/releases). Para gerar localmente, veja [desktop/README.md](desktop/README.md).
 
 ## Configuração da API no Frontend
 
