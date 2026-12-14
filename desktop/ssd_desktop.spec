@@ -12,10 +12,13 @@ datas = [
     (str(raiz / "backend" / "data" / "coordenadas_acudes.csv"), "backend/data"),
 ]
 binaries = []
-hiddenimports = ["main", "simulador", "optimizer_engine", "otimizador_pareto", "forecast_engine"]
+hiddenimports = [
+    "main", "simulador", "optimizer_engine", "otimizador_pareto",
+    "previsao_knn", "previsao_knn_api", "importacao_personalizada", "relatorio_pdf",
+]
 
 # pacotes com bibliotecas nativas ou arquivos de dados que precisam ir inteiros
-for pacote in ["xgboost", "pyswarms", "pymoo"]:
+for pacote in ["pyswarms", "pymoo"]:
     d, b, h = collect_all(pacote)
     datas += d
     binaries += b

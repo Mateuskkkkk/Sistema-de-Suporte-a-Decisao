@@ -103,6 +103,7 @@ def simular_sistema_n(
     vazao_conjunta,
     atendimento_transferencia=100.0,
     cenario_hidrossistema=None,
+    divisao_parcial_paralelo=False,
 ):
     """Simula mês a mês todos os reservatórios."""
     n_res = len(series)
@@ -143,6 +144,7 @@ def simular_sistema_n(
             "responsavel_conjunta": np.zeros(n_meses, dtype=bool),
             "conjunta_solicitada": np.zeros(n_meses, dtype=float),
             "conjunta_atendida": np.zeros(n_meses, dtype=float),
+            "fonte_complementar": np.zeros(n_meses, dtype=float),
         })
 
     volumes_atuais = [float(p["vol_ini"]) for p in params]
@@ -225,13 +227,34 @@ def simular_sistema_n(
                 vol_gatilho = capacidade * (float(p["gatilho"]) / 100.0)
                 carga_para_mover_bruta = alocacao_conjunta_bruta[i]
 
-                if carga_para_mover_bruta > 0 and volumes_atuais[i] < vol_gatilho:
-                    dem_esp_prox = responsabilidade_especifica[i + 1] * (1.0 - racionamentos[i + 1] / 100.0)
-                    carga_conj_prox = carga_para_mover_bruta * (1.0 - racionamentos[i + 1] / 100.0)
+                if carga_para_mover_bruta > 0:
+                    fator_prox = 1.0 - racionamentos[i + 1] / 100.0
+                    dem_esp_prox = responsabilidade_especifica[i + 1] * fator_prox
+                    carga_conj_prox = carga_para_mover_bruta * fator_prox
                     demanda_total_prox_hm3 = (dem_esp_prox + carga_conj_prox) * HM3_POR_M3S
-                    if prev_volumes_pos_natureza[i + 1] >= demanda_total_prox_hm3:
-                        alocacao_conjunta_bruta[i] = 0.0
-                        alocacao_conjunta_bruta[i + 1] += carga_para_mover_bruta
+
+                    if volumes_atuais[i] < vol_gatilho:
+                        if prev_volumes_pos_natureza[i + 1] >= demanda_total_prox_hm3:
+                            alocacao_conjunta_bruta[i] = 0.0
+                            alocacao_conjunta_bruta[i + 1] += carga_para_mover_bruta
+                        elif divisao_parcial_paralelo and fator_prox > 0.0:
+                            disp_prox_hm3 = max(0.0, prev_volumes_pos_natureza[i + 1] - dem_esp_prox * HM3_POR_M3S)
+                            if disp_prox_hm3 > 1e-12:
+                                movida = min(carga_para_mover_bruta, (disp_prox_hm3 / HM3_POR_M3S) / fator_prox)
+                                alocacao_conjunta_bruta[i] -= movida
+                                alocacao_conjunta_bruta[i + 1] += movida
+                    elif divisao_parcial_paralelo and fator_prox > 0.0:
+                        fator_atual = 1.0 - racionamentos[i] / 100.0
+                        dem_esp_i = responsabilidade_especifica[i] * fator_atual
+                        disp_i_hm3 = max(0.0, prev_volumes_pos_natureza[i] - dem_esp_i * HM3_POR_M3S)
+                        req_i_hm3 = carga_para_mover_bruta * fator_atual * HM3_POR_M3S
+                        if req_i_hm3 > disp_i_hm3 + 1e-12 and fator_atual > 0.0:
+                            deficit_bruto = (req_i_hm3 - disp_i_hm3) / (HM3_POR_M3S * fator_atual)
+                            disp_prox_hm3 = max(0.0, prev_volumes_pos_natureza[i + 1] - dem_esp_prox * HM3_POR_M3S)
+                            if disp_prox_hm3 > 1e-12:
+                                movida = min(deficit_bruto, (disp_prox_hm3 / HM3_POR_M3S) / fator_prox)
+                                alocacao_conjunta_bruta[i] -= movida
+                                alocacao_conjunta_bruta[i + 1] += movida
 
             for i in range(n_res):
                 dem_esp = responsabilidade_especifica[i] * (1.0 - racionamentos[i] / 100.0)
@@ -319,22 +342,42 @@ def simular_sistema_n(
             if modo_id == "serie":
                 delta_transferencia_hm3 = (transferencias_registradas[i] - transferencias_enviadas[i]) * HM3_POR_M3S
 
-            vol_final, demanda_atendida_hm3, vertimento, evap_hm3 = dinamica_mensal_fast(
+            fonte_cap = max(0.0, float(p.get("fonte_complementar", 0.0) or 0.0))
+            fonte_modo = str(p.get("fonte_complementar_modo", "falha") or "falha").lower()
+            fonte_cap_hm3 = fonte_cap * HM3_POR_M3S
+            alivio_fonte_hm3 = 0.0
+            if fonte_cap_hm3 > 0.0:
+                if fonte_modo == "sempre" or (fonte_modo == "racionamento" and racionamentos[i] > 0.0):
+                    alivio_fonte_hm3 = min(fonte_cap_hm3, demanda_hm3)
+
+            demanda_acude_hm3 = max(0.0, demanda_hm3 - alivio_fonte_hm3)
+            vol_final, demanda_atendida_acude_hm3, vertimento, evap_hm3 = dinamica_mensal_fast(
                 float(vol_ini),
                 float(afluencias_hm3[i][t] + delta_transferencia_hm3),
                 float(evaporacoes_m[i][t]),
-                float(demanda_hm3),
+                float(demanda_acude_hm3),
                 0.0,
                 float(p["capacidade"]),
                 p["cav_vol"],
                 p["cav_area"],
             )
 
+            fonte_extra_hm3 = 0.0
+            fonte_restante_hm3 = max(0.0, fonte_cap_hm3 - alivio_fonte_hm3)
+            if fonte_restante_hm3 > 0.0 and demanda_atendida_acude_hm3 < demanda_acude_hm3:
+                fonte_extra_hm3 = min(fonte_restante_hm3, demanda_acude_hm3 - demanda_atendida_acude_hm3)
+
+            fonte_usada_hm3 = alivio_fonte_hm3 + fonte_extra_hm3
+            demanda_atendida_hm3 = demanda_atendida_acude_hm3 + fonte_usada_hm3
+
             falhou = round(demanda_atendida_hm3, 6) < round(demanda_hm3, 6)
             saida["falha"][t] = "Sim" if falhou else "Não"
             falhas_do_mes.append(falhou)
             saida["demanda_atendida"][t] = demanda_atendida_hm3 * (1e6 / SEGUNDOS_MES_PADRAO)
-            saida["retirada_total"][t] = saida["demanda_atendida"][t] + transferencias_enviadas[i]
+            saida["fonte_complementar"][t] = fonte_usada_hm3 * (1e6 / SEGUNDOS_MES_PADRAO)
+            saida["retirada_total"][t] = (
+                demanda_atendida_acude_hm3 * (1e6 / SEGUNDOS_MES_PADRAO) + transferencias_enviadas[i]
+            )
             saida["evaporacao_hm3"][t] = evap_hm3
             saida["vertimento_hm3"][t] = vertimento
             saida["armazenamento_final"][t] = vol_final
@@ -409,6 +452,8 @@ def indicadores_desempenho(saida):
         "atendimento_demanda_aplicada_percent": round(100.0 * total_atendida / total_aplicada, 4) if total_aplicada > 0 else 100.0,
         "atendimento_demanda_solicitada_percent": round(100.0 * total_atendida / total_solicitada, 4) if total_solicitada > 0 else 100.0,
         "meses_racionamento": int((np.asarray(saida["racionamento"], dtype=float) > 0).sum()),
+        "fonte_complementar_total_hm3": round(float(np.asarray(saida.get("fonte_complementar", np.zeros(n)), dtype=float).sum()) * HM3_POR_M3S, 6),
+        "meses_fonte_complementar": int((np.asarray(saida.get("fonte_complementar", np.zeros(n)), dtype=float) > 1e-12).sum()),
     }
 
 
@@ -438,6 +483,7 @@ def indicadores_sistema(saidas, modo):
             "atendimento_demanda_conjunta_percent": round(100.0 * float(atendida.sum()) / float(solicitada.sum()), 4) if solicitada.sum() > 0 else 100.0,
             "meses_por_unidade_responsavel": [int((indice_resp == i).sum()) for i in range(len(saidas))],
             "mudancas_de_responsavel": int((np.diff(indice_resp) != 0).sum()) if n > 1 else 0,
+            "meses_divisao_parcial": int((responsavel.sum(axis=0) > 1).sum()),
         })
     elif modo_id == "serie":
         enviada = sum(np.asarray(s["transferencia_enviada"]) for s in saidas)

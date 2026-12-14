@@ -3,7 +3,7 @@ import {
   Area, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart,
   Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts'
-import { CloudRain, RefreshCw, Search, Shuffle } from 'lucide-react'
+import { CloudRain, Droplets, Play, RefreshCw, Search, Shuffle } from 'lucide-react'
 import { VARS_ESCURO } from './tema'
 
 const MESES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ']
@@ -137,21 +137,31 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
   const base = apiBase(apiUrl)
   const [reservatorios, setReservatorios] = useState([])
   const [busca, setBusca] = useState('')
+  const [listaRes, setListaRes] = useState([])
   const [reservatorio, setReservatorio] = useState('')
   const [mesEmissao, setMesEmissao] = useState(12)
   const [anoAlvo, setAnoAlvo] = useState('')
   const [k, setK] = useState('')
+  const [calibrar, setCalibrar] = useState(false)
   const [conjunto, setConjunto] = useState('ambos')
   const [nCenarios, setNCenarios] = useState(1000)
   const [semente, setSemente] = useState(1)
   const [resultado, setResultado] = useState(null)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
+  const [volInicialPct, setVolInicialPct] = useState(50)
+  const [demandaLps, setDemandaLps] = useState(100)
+  const [volumePortal, setVolumePortal] = useState(null)
+  const [buscandoVol, setBuscandoVol] = useState(false)
+  const [simCenarios, setSimCenarios] = useState(null)
+  const [simulandoCenarios, setSimulandoCenarios] = useState(false)
+  const [erroSim, setErroSim] = useState('')
 
   useEffect(() => {
     fetch(`${base}/api/reservatorios`)
       .then(r => r.json())
       .then(lista => {
+        setListaRes(lista)
         const nomes = [...new Set(lista.map(r => r.CORPO))].sort((a, b) => a.localeCompare(b, 'pt-BR'))
         setReservatorios(nomes)
         const inicial = nomes.includes(acudeInicial?.nome) ? acudeInicial.nome : (nomes.includes('Carnaubal') ? 'Carnaubal' : nomes[0])
@@ -161,18 +171,23 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
       .catch(() => setErro('Não foi possível carregar a lista de reservatórios.'))
   }, [base, acudeInicial])
 
+  const resAtual = useMemo(() => listaRes.find(r => r.CORPO === reservatorio) || null, [listaRes, reservatorio])
+
   const filtrados = useMemo(() => reservatorios.filter(n => n.toLowerCase().includes(busca.toLowerCase())).slice(0, 40), [reservatorios, busca])
 
   async function prever() {
     setCarregando(true)
     setErro('')
+    setSimCenarios(null)
+    setErroSim('')
     try {
       const corpo = {
         reservatorio, mes_emissao: Number(mesEmissao), conjunto,
-        n_cenarios: Number(nCenarios) || 1000, semente: Number(semente) || 1, incluir_cenarios: false,
+        n_cenarios: Number(nCenarios) || 1000, semente: Number(semente) || 1,
+        incluir_cenarios: false, calibrar,
       }
       if (anoAlvo !== '') corpo.ano_alvo = Number(anoAlvo)
-      if (k !== '') corpo.k = Number(k)
+      if (!calibrar && k !== '') corpo.k = Number(k)
       const r = await fetch(`${base}/api/previsao-knn/cenarios`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
       })
@@ -187,6 +202,64 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
       setErro(e.message)
     } finally {
       setCarregando(false)
+    }
+  }
+
+  async function buscarVolumeAtual() {
+    if (!resAtual?.COD) return
+    setBuscandoVol(true)
+    setErroSim('')
+    try {
+      const r = await fetch(`${base}/api/previsao-knn/volume-atual/${encodeURIComponent(resAtual.COD)}`)
+      const dados = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(dados.detail || 'Não foi possível obter o volume atual.')
+      setVolumePortal(dados)
+      if (dados.volume_percent !== null && dados.volume_percent !== undefined) {
+        setVolInicialPct(Math.max(0, Math.min(100, Number(dados.volume_percent))))
+      }
+    } catch (e) {
+      setErroSim(e.message)
+    } finally {
+      setBuscandoVol(false)
+    }
+  }
+
+  async function simularNoAcude() {
+    if (!resAtual || !resultado) return
+    setSimulandoCenarios(true)
+    setErroSim('')
+    try {
+      const cap = Number(resAtual.capacidade_hm3 || resAtual['CAPAC (m³)'] || 0)
+      const pct = Math.max(0, Math.min(100, Number(volInicialPct) || 0))
+      const corpo = {
+        reservatorio,
+        mes_emissao: Number(mesEmissao),
+        conjunto,
+        n_cenarios: Number(nCenarios) || 1000,
+        semente: Number(semente) || 1,
+        calibrar,
+        reservatorios: [{
+          nome: resAtual.CORPO,
+          cod: String(resAtual.COD),
+          capacidade: cap,
+          est_evap: String(resAtual['Est. Evap.'] || ''),
+          vol_inicial: cap * pct / 100,
+          demanda: Math.max(0, Number(demandaLps) || 0) / 1000,
+          gatilho: 0,
+        }],
+      }
+      if (anoAlvo !== '') corpo.ano_alvo = Number(anoAlvo)
+      if (!calibrar && k !== '') corpo.k = Number(k)
+      const r = await fetch(`${base}/api/previsao-knn/simular`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+      })
+      const dados = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(typeof dados.detail === 'string' ? dados.detail : 'Falha ao simular cenários no reservatório.')
+      setSimCenarios(dados.simulacao)
+    } catch (e) {
+      setErroSim(e.message)
+    } finally {
+      setSimulandoCenarios(false)
     }
   }
 
@@ -221,7 +294,7 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
             {busca && busca !== reservatorio && filtrados.length > 0 && (
               <div style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: 'calc(100% + 4px)', maxHeight: 220, overflow: 'auto', background: 'var(--card)', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-xs)', boxShadow: 'var(--shadow)', padding: 4 }}>
                 {filtrados.map(nome => (
-                  <button key={nome} type="button" onClick={() => { setReservatorio(nome); setBusca(nome); setResultado(null) }}
+                  <button key={nome} type="button" onClick={() => { setReservatorio(nome); setBusca(nome); setResultado(null); setVolumePortal(null); setSimCenarios(null) }}
                     style={{ display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'transparent', color: 'var(--text)', padding: '7px 9px', borderRadius: 6, cursor: 'pointer', fontWeight: 800 }}>
                     {nome}
                   </button>
@@ -248,9 +321,13 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
         </div>
 
         <div className="pc-section">
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, color: 'var(--text-mid)', cursor: 'pointer', lineHeight: 1.4 }}>
+            <input type="checkbox" checked={calibrar} onChange={e => setCalibrar(e.target.checked)} style={{ marginTop: 2 }} />
+            <span><strong>Calibração automática (LOO-CV)</strong> — ajusta k, kernel e peso dos preditores para maximizar o CRPSS</span>
+          </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
             <Field label="k">
-              <input type="number" min="1" value={k} onChange={e => setK(e.target.value)} placeholder="√n" style={estiloControle} />
+              <input type="number" min="1" value={k} disabled={calibrar} onChange={e => setK(e.target.value)} placeholder={calibrar ? 'auto' : '√n'} style={{ ...estiloControle, opacity: calibrar ? 0.55 : 1 }} />
             </Field>
             <Field label="Cenários">
               <input type="number" min="10" max="10000" value={nCenarios} onChange={e => setNCenarios(e.target.value)} style={estiloControle} />
@@ -288,7 +365,7 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
               <Metrica rotulo={`Quadra ${resultado.ano_alvo} prevista`} valor={`${fmt(quadra?.p50)} hm³`} sub={`P10–P90: ${fmt(quadra?.p10)} a ${fmt(quadra?.p90)} hm³`} />
               <Metrica rotulo="Climatologia da quadra" valor={`${fmt(quadraClim?.p50)} hm³`} sub={`P10–P90: ${fmt(quadraClim?.p10)} a ${fmt(quadraClim?.p90)} hm³`} />
               {resultado.quadra_observada !== null && <Metrica rotulo="Quadra observada" valor={`${fmt(resultado.quadra_observada)} hm³`} sub="ano retirado do histórico" />}
-              <Metrica rotulo="Histórico" valor={`${resultado.historico.anos_usados} anos`} sub={`${resultado.historico.primeiro_ano}–${resultado.historico.ultimo_ano}; k = ${resultado.k}; ${resultado.historico.anos_excluidos} ano(s) excluído(s)`} />
+              <Metrica rotulo="Histórico" valor={`${resultado.historico.anos_usados} anos`} sub={`${resultado.historico.primeiro_ano}–${resultado.historico.ultimo_ano}; k = ${resultado.k}${resultado.pesos ? ` (${resultado.pesos})` : ''}${resultado.ponderar_preditores ? '; preditores ponderados' : ''}`} />
             </div>
 
             <Card style={{ padding: 16 }}>
@@ -312,6 +389,71 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
+            </Card>
+
+            <Card style={{ padding: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 900 }}>Projeção de volume no reservatório</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-light)' }}>
+                    Simula o balanço hídrico com os {resultado.n_cenarios} cenários previstos a partir do volume inicial escolhido.
+                  </div>
+                </div>
+                <button type="button" onClick={buscarVolumeAtual} disabled={buscandoVol || !resAtual?.COD}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 11px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--card)', color: 'var(--orange-deep)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
+                  <Droplets size={13} /> {buscandoVol ? 'Consultando...' : 'Usar volume atual (Portal Hidrológico)'}
+                </button>
+              </div>
+              {volumePortal && (
+                <div style={{ fontSize: 11, color: 'var(--teal)', fontWeight: 700, marginBottom: 8 }}>
+                  Leitura mais recente ({volumePortal.data}): {fmt(volumePortal.volume_percent, 2)}% ({fmt(volumePortal.volume_hm3, 2)} hm³ / {fmt(volumePortal.capacidade_hm3, 2)} hm³).
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 10, alignItems: 'end' }}>
+                <Field label="Volume inicial (%)">
+                  <input type="number" min="0" max="100" step="0.5" value={volInicialPct} onChange={e => setVolInicialPct(e.target.value)} style={estiloControle} />
+                </Field>
+                <Field label="Demanda (L/s)">
+                  <input type="number" min="0" step="10" value={demandaLps} onChange={e => setDemandaLps(e.target.value)} style={estiloControle} />
+                </Field>
+                <button type="button" className="pc-btn" onClick={simularNoAcude} disabled={simulandoCenarios} style={{ width: 'auto', minHeight: 38, padding: '0 16px', fontSize: 12.5 }}>
+                  <Play size={13} /> {simulandoCenarios ? 'Simulando...' : 'Simular cenários'}
+                </button>
+              </div>
+              {erroSim && <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--red)', fontWeight: 700 }}>{erroSim}</div>}
+              {simCenarios?.previsao?.[0] && (() => {
+                const sp = simCenarios.previsao[0]
+                const sc = simCenarios.climatologia[0]
+                const dadosVol = resultado.meses.map((mes, i) => ({
+                  mes,
+                  prevFaixa: [sp.quantis_volume_percentual.p10[i], sp.quantis_volume_percentual.p90[i]],
+                  prevMed: sp.quantis_volume_percentual.p50[i],
+                  climMed: sc.quantis_volume_percentual.p50[i],
+                }))
+                return (
+                  <div style={{ marginTop: 14 }}>
+                    <div className="pc-metricas" style={{ marginBottom: 12 }}>
+                      <Metrica rotulo="Volume final previsto (P50)" valor={`${fmt(sp.quantis_volume_percentual.p50.at(-1), 1)}%`} sub={`P10–P90: ${fmt(sp.quantis_volume_percentual.p10.at(-1), 1)}% a ${fmt(sp.quantis_volume_percentual.p90.at(-1), 1)}%`} />
+                      <Metrica rotulo="Probabilidade de falha" valor={`${fmt(sp.probabilidade_de_falha * 100, 1)}%`} sub={`Climatologia: ${fmt(sc.probabilidade_de_falha * 100, 1)}%`} />
+                      <Metrica rotulo="Garantia média" valor={`${fmt(sp.garantia.media * 100, 1)}%`} sub={`Climatologia: ${fmt(sc.garantia.media * 100, 1)}%`} />
+                    </div>
+                    <div style={{ height: 240 }}>
+                      <ResponsiveContainer>
+                        <ComposedChart data={dadosVol} margin={{ top: 6, right: 16, left: 0, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--grade)" />
+                          <XAxis dataKey="mes" tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
+                          <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: 'var(--text-light)' }} label={{ value: '%', angle: -90, position: 'insideLeft', fill: 'var(--text-light)', fontSize: 10 }} />
+                          <Tooltip content={<Dica />} />
+                          <Legend wrapperStyle={{ fontSize: 11 }} />
+                          <Area type="linear" dataKey="prevFaixa" name="Volume previsto P10–P90 (%)" stroke="none" fill="var(--serie-2)" fillOpacity={0.25} isAnimationActive={false} />
+                          <Line type="linear" dataKey="climMed" name="Climatologia P50 (%)" stroke="var(--blue)" strokeDasharray="5 4" strokeWidth={1.8} dot={false} isAnimationActive={false} />
+                          <Line type="linear" dataKey="prevMed" name="Previsão P50 (%)" stroke="var(--serie-2)" strokeWidth={2.4} dot={{ r: 2.5 }} isAnimationActive={false} />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )
+              })()}
             </Card>
 
             {resultado.desempenho ? <Desempenho d={resultado.desempenho} /> : (

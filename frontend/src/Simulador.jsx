@@ -9,7 +9,7 @@ import {
   Plus, Trash2, Database, Calendar, Settings2, Zap, ChevronDown,
   ChevronLeft, ChevronRight, BarChart3, TrendingDown, Droplets,
   Save, Info, Shield, ArrowLeftRight, FileSpreadsheet, BarChart2,
-  Activity, SlidersHorizontal, Play,
+  Activity, SlidersHorizontal, Play, FileText, Upload,
 } from 'lucide-react'
 import * as XLSX from './utils/planilha'
 import { downloadElementAsPng } from './components/ChartExportMenu'
@@ -165,8 +165,20 @@ function makeApi(base) {
   return {
     fetchReservatorios: () => get('/api/reservatorios'),
     fetchPresets:       () => get('/api/presets'),
+    fetchEstacoesEvap:  () => get('/api/evaporacao/estacoes'),
     fetchPlanoSecas:    (cod) => get(`/api/plano-secas/${encodeURIComponent(cod)}`),
     runSimulacao:       (payload) => post('/api/simular', payload),
+    analisarPersonalizado: (payload) => post('/api/reservatorio-personalizado/analisar', payload),
+    gerarRelatorioPdf: async (payload) => {
+      const r = await fetch(`${base}/api/relatorio/pdf`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      })
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}))
+        throw new Error(typeof e.detail === 'string' ? e.detail : 'Não foi possível gerar o PDF.')
+      }
+      return r.blob()
+    },
   }
 }
 
@@ -256,9 +268,12 @@ function validarConfiguracao({ items, modo, mesIni, anoIni, mesFim, anoFim, cena
     return e
   })
   const geral = {}
+  const temPersonalizado = items.some(it => Array.isArray(it.serie_personalizada) && it.serie_personalizada.length > 0)
+  const anoMin = temPersonalizado ? 1800 : ANO_MIN_SERIE
+  const anoMax = temPersonalizado ? 2100 : ANO_MAX_SERIE
   const ai = parseInt(anoIni), af = parseInt(anoFim)
-  if (!Number.isFinite(ai) || ai < ANO_MIN_SERIE || ai > ANO_MAX_SERIE) geral.anoIni = `Ano entre ${ANO_MIN_SERIE} e ${ANO_MAX_SERIE}.`
-  if (!Number.isFinite(af) || af < ANO_MIN_SERIE || af > ANO_MAX_SERIE) geral.anoFim = `Ano entre ${ANO_MIN_SERIE} e ${ANO_MAX_SERIE}.`
+  if (!Number.isFinite(ai) || ai < anoMin || ai > anoMax) geral.anoIni = `Ano entre ${anoMin} e ${anoMax}.`
+  if (!Number.isFinite(af) || af < anoMin || af > anoMax) geral.anoFim = `Ano entre ${anoMin} e ${anoMax}.`
   if (!geral.anoIni && !geral.anoFim && ai * 12 + MESES.indexOf(mesIni) > af * 12 + MESES.indexOf(mesFim)) geral.periodo = 'O início deve ser anterior ao fim.'
   if (cenarioHidrologico === 'fator_personalizado') {
     const fp = parseFloat(fatorAfluencia)
@@ -1716,33 +1731,60 @@ function ResSearch({ resList, value, onChange }) {
   )
 }
 
-function ResCard({ res, index, resList, onChange, onRemove, modoLocked, modo, cenarioHidrossistema, erros = {} }) {
+function ResCard({ res, index, resList, estacoesEvap = [], onChange, onRemove, modoLocked, modo, cenarioHidrossistema, erros = {} }) {
   const [open,setOpen]=useState(true)
   const isPgpsFq = cenarioHidrossistema==='pgps_fogareiro_quixeramobim_cenario_1'
   const showGatilho = modo !== 'Individual' && (isPgpsFq ? String(res.cod)==='16' : index===0)
+  const isPersonalizado = Array.isArray(res.serie_personalizada) && res.serie_personalizada.length > 0
   return (
     <div style={{background:'var(--bg)',border:'1.5px solid var(--border)',borderRadius:'var(--radius-sm)',marginBottom:6,overflow:'hidden'}}>
       <div role="button" tabIndex={0} aria-expanded={open} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setOpen(!open)}}} style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'8px 10px',cursor:'pointer',borderBottom:open?'1.5px solid var(--border-light)':'none'}} onClick={()=>setOpen(!open)}>
-        <div style={{display:'flex',alignItems:'center',gap:7}}>
+        <div style={{display:'flex',alignItems:'center',gap:7,minWidth:0}}>
           <div style={{width:19,height:19,borderRadius:'50%',background:'var(--orange-pale)',border:'1.5px solid var(--orange-light)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:9,fontWeight:800,color:'var(--orange-deep)',flexShrink:0}}>{index+1}</div>
-          <span style={{fontSize:12,fontWeight:700,color:'var(--orange-deep)'}}>{res.nome||`Reservatório ${index+1}`}</span>
+          <span style={{fontSize:12,fontWeight:700,color:'var(--orange-deep)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{res.nome||`Reservatório ${index+1}`}</span>
+          {isPersonalizado&&<span style={{fontSize:9,fontWeight:700,padding:'1px 6px',borderRadius:10,background:'var(--teal-pale)',color:'var(--teal)',flexShrink:0}}>Próprio</span>}
         </div>
         <div style={{display:'flex',alignItems:'center',gap:4}}>
-          {index>0&&<button aria-label={`Remover ${res.nome||`reservatório ${index+1}`}`} title="Remover reservatório" onClick={e=>{e.stopPropagation();onRemove(index)}} style={{background:'none',border:'none',cursor:'pointer',color:'var(--text-light)',padding:3,borderRadius:4}} onMouseEnter={e=>e.currentTarget.style.color='var(--red)'} onMouseLeave={e=>e.currentTarget.style.color='var(--text-light)'}><Trash2 size={11}/></button>}
+          {(index>0||isPersonalizado)&&<button aria-label={`Remover ${res.nome||`reservatório ${index+1}`}`} title="Remover reservatório" onClick={e=>{e.stopPropagation();onRemove(index)}} style={{background:'none',border:'none',cursor:'pointer',color:'var(--text-light)',padding:3,borderRadius:4}} onMouseEnter={e=>e.currentTarget.style.color='var(--red)'} onMouseLeave={e=>e.currentTarget.style.color='var(--text-light)'}><Trash2 size={11}/></button>}
           <ChevronDown size={12} color="var(--text-light)" style={{transform:open?'rotate(180deg)':'none',transition:'transform 0.2s'}}/>
         </div>
       </div>
       {open&&(
         <div style={{padding:'10px 10px 12px'}}>
-          <div style={{marginBottom:8}}>
-            <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Reservatório</div>
-            <ResSearch resList={resList} value={res.nome} onChange={val=>{
-              const s=resList.find(r=>r.CORPO===val)
-              onChange(index,{nome:val,cod:s?.COD||'',capacidade:getCapacidadeHm3(s),est_evap:s?.['Est. Evap.']||'',volPct:50,vol_inicial:getCapacidadeHm3(s)*0.5})
-            }}/>
-            {res.capacidade>0&&<div style={{fontSize:9.5,color:'var(--text-light)',marginTop:2,fontFamily:'"Fira Sans", sans-serif'}}>Cap: {res.capacidade.toFixed(2)} hm³ · COD: {res.cod}</div>}
-            <ErroCampo>{erros.nome}</ErroCampo>
-          </div>
+          {isPersonalizado ? (
+            <div style={{marginBottom:8,display:'flex',flexDirection:'column',gap:6}}>
+              <div>
+                <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Nome do reservatório próprio</div>
+                <FC type="text" value={res.nome} onChange={e=>onChange(index,{nome:e.target.value})}/>
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
+                <div>
+                  <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Capacidade (hm³)</div>
+                  <FC type="number" min="0.01" step="0.5" value={res.capacidade||10} onChange={e=>{const cap=Math.max(0.01,parseFloat(e.target.value)||0.01);onChange(index,{capacidade:cap,vol_inicial:cap*(res.volPct??50)/100})}}/>
+                </div>
+                <div>
+                  <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Evaporação</div>
+                  <FC as="select" value={res.est_evap||''} disabled={Boolean(res.evaporacao_personalizada_mm)} onChange={e=>onChange(index,{est_evap:e.target.value})} style={{fontSize:11}}>
+                    <option value="">{res.evaporacao_personalizada_mm?'Da planilha':'Sem evaporação'}</option>
+                    {estacoesEvap.map(es=><option key={es.cod} value={es.cod}>{es.municipio}</option>)}
+                  </FC>
+                </div>
+              </div>
+              <div style={{fontSize:9.5,color:'var(--teal)',fontWeight:600}}>
+                Série importada: {res.serie_personalizada.length} meses{res.cav_personalizada?` · CAV própria (${res.cav_personalizada.length} pts)`:' · área nula (sem CAV)'}
+              </div>
+            </div>
+          ) : (
+            <div style={{marginBottom:8}}>
+              <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Reservatório</div>
+              <ResSearch resList={resList} value={res.nome} onChange={val=>{
+                const s=resList.find(r=>r.CORPO===val)
+                onChange(index,{nome:val,cod:s?.COD||'',capacidade:getCapacidadeHm3(s),est_evap:s?.['Est. Evap.']||'',volPct:50,vol_inicial:getCapacidadeHm3(s)*0.5})
+              }}/>
+              {res.capacidade>0&&<div style={{fontSize:9.5,color:'var(--text-light)',marginTop:2,fontFamily:'"Fira Sans", sans-serif'}}>Cap: {res.capacidade.toFixed(2)} hm³ · COD: {res.cod}</div>}
+              <ErroCampo>{erros.nome}</ErroCampo>
+            </div>
+          )}
           <div style={{display:'grid',gridTemplateColumns:showGatilho?'1fr 1fr':'1fr 1fr',gap:6}}>
             <div>
               <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Vol. Inicial (%)</div>
@@ -1767,6 +1809,25 @@ function ResCard({ res, index, resList, onChange, onRemove, modoLocked, modo, ce
               </div>
             )}
           </div>
+          <details style={{marginTop:8,borderTop:'1px dashed var(--border)',paddingTop:6}}>
+            <summary style={{fontSize:10,fontWeight:700,color:'var(--text-light)',cursor:'pointer',userSelect:'none'}}>
+              Fonte complementar {(res.fonteComplementarLps||0)>0 ? `(${res.fonteComplementarLps} L/s)` : '(opcional)'}
+            </summary>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginTop:6}}>
+              <div>
+                <div style={{fontSize:9.5,color:'var(--text-light)',marginBottom:2,fontWeight:600}}>Vazão auxiliar (L/s)</div>
+                <FC type="number" min="0" step="5" value={res.fonteComplementarLps??0} onChange={e=>{const v=Math.max(0,parseFloat(e.target.value)||0);onChange(index,{fonteComplementarLps:v})}}/>
+              </div>
+              <div>
+                <div style={{fontSize:9.5,color:'var(--text-light)',marginBottom:2,fontWeight:600}}>Ativação</div>
+                <FC as="select" value={res.fonteComplementarModo||'falha'} onChange={e=>onChange(index,{fonteComplementarModo:e.target.value})} style={{fontSize:11}}>
+                  <option value="falha">Cobrir déficit</option>
+                  <option value="racionamento">Em racionamento</option>
+                  <option value="sempre">Contínua</option>
+                </FC>
+              </div>
+            </div>
+          </details>
         </div>
       )}
     </div>
@@ -1788,6 +1849,7 @@ const LINHAS_INDICADORES = [
   { chave: 'deficit_acumulado_hm3', rotulo: 'Déficit acumulado (hm³)', casas: 2 },
   { chave: 'atendimento_demanda_aplicada_percent', rotulo: 'Atendimento da demanda aplicada (%)', casas: 2 },
   { chave: 'atendimento_demanda_solicitada_percent', rotulo: 'Atendimento da demanda solicitada (%)', casas: 2 },
+  { chave: 'fonte_complementar_total_hm3', rotulo: 'Fonte complementar utilizada (hm³)', casas: 2 },
   { chave: 'meses_racionamento', rotulo: 'Meses com racionamento', casas: 0 },
 ]
 
@@ -1978,15 +2040,16 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
   )
 }
 
-const ITEM_VAZIO = {nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0.5,demanda:0.5,gatilho:30}
+const ITEM_VAZIO = {nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0.5,demanda:0.5,gatilho:30,fonteComplementarLps:0,fonteComplementarModo:'falha'}
 const TIPO_ARQUIVO_CONFIG = 'ssd-reservatorios-configuracao'
 
-function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onReset, onPresetApply, appliedCurvas, acudeInicial, obterExtrasConfig, onAbrirConfig }) {
-  const [items,setItems]=useState([{nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0,demanda:0,gatilho:10}])
+function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizado, onSimulate, loading, onResChange, onReset, onPresetApply, appliedCurvas, acudeInicial, obterExtrasConfig, onAbrirConfig }) {
+  const [items,setItems]=useState([{nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0,demanda:0,gatilho:10,fonteComplementarLps:0,fonteComplementarModo:'falha'}])
   const [modo,setModo]=useState('Individual')
   const [modoLocked,setModoLocked]=useState(false)
   const [vazaoConj,setVazaoConj]=useState(0)
   const [atendimentoTransferencia,setAtendimentoTransferencia]=useState(100)
+  const [divisaoParcialParalelo,setDivisaoParcialParalelo]=useState(false)
   const [cenarioHidrologico,setCenarioHidrologico]=useState('historico')
   const [fatorAfluencia,setFatorAfluencia]=useState(100)
   const [secaAnoIni,setSecaAnoIni]=useState(2012)
@@ -2088,9 +2151,26 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
     setTentouEnviar(true)
     if (validacao.temErro) return
     onSimulate({
-      reservatorios:items.map(it=>({nome:String(it.nome||''),cod:String(it.cod||''),capacidade:parseFloat(it.capacidade)||0,est_evap:String(it.est_evap??''),vol_inicial:parseFloat(it.vol_inicial)||0,demanda:parseFloat(it.demanda1 ?? it.demanda)||0,demanda1:parseFloat(it.demanda1 ?? it.demanda)||0,gatilho:parseFloat(it.gatilho)||0})),
+      reservatorios:items.map(it=>({
+        nome:String(it.nome||''),
+        cod:String(it.cod||''),
+        capacidade:parseFloat(it.capacidade)||0,
+        est_evap:String(it.est_evap??''),
+        vol_inicial:parseFloat(it.vol_inicial)||0,
+        demanda:parseFloat(it.demanda1 ?? it.demanda)||0,
+        demanda1:parseFloat(it.demanda1 ?? it.demanda)||0,
+        gatilho:parseFloat(it.gatilho)||0,
+        fonte_complementar:lpsToM3s(it.fonteComplementarLps||0),
+        fonte_complementar_modo:String(it.fonteComplementarModo||'falha'),
+        ...(it.serie_personalizada ? {
+          serie_personalizada: it.serie_personalizada,
+          cav_personalizada: it.cav_personalizada || null,
+          evaporacao_personalizada_mm: it.evaporacao_personalizada_mm || null,
+        } : {}),
+      })),
       modo:String(modo),vazao_conjunta:modo==='Individual'?0:lpsToM3s(vazaoConj),
       atendimento_transferencia:modo==='Série'?Math.max(0,Math.min(100,parseFloat(atendimentoTransferencia)||0)):100,
+      divisao_parcial_paralelo:modo==='Paralelo'?Boolean(divisaoParcialParalelo):false,
       cenario_hidrologico:String(cenarioHidrologico),
       fator_afluencia_percent:parseFloat(fatorAfluencia)||0,
       seca_ano_inicial:cenarioHidrologico==='seca_repetida'?parseInt(secaAnoIni):null,
@@ -2106,7 +2186,7 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
   const salvarConfiguracao=()=>{
     const config = {
       tipo: TIPO_ARQUIVO_CONFIG, versao: 1, salvo_em: new Date().toISOString(),
-      items, modo, modoLocked, presetSel, cenarioHidrossistema, vazaoConj, atendimentoTransferencia,
+      items, modo, modoLocked, presetSel, cenarioHidrossistema, vazaoConj, atendimentoTransferencia, divisaoParcialParalelo,
       cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim, semente, mesIni, anoIni, mesFim, anoFim,
       ...(obterExtrasConfig ? obterExtrasConfig() : {}),
     }
@@ -2129,6 +2209,7 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
       setModo(c.modo || 'Individual'); setModoLocked(Boolean(c.modoLocked))
       setPresetSel(c.presetSel || ''); setCenarioHidrossistema(c.cenarioHidrossistema || null)
       setVazaoConj(c.vazaoConj ?? 0); setAtendimentoTransferencia(c.atendimentoTransferencia ?? 100)
+      setDivisaoParcialParalelo(Boolean(c.divisaoParcialParalelo))
       setCenarioHidrologico(c.cenarioHidrologico || 'historico'); setFatorAfluencia(c.fatorAfluencia ?? 100)
       setSecaAnoIni(c.secaAnoIni ?? 2012); setSecaAnoFim(c.secaAnoFim ?? 2017); setSemente(c.semente ?? 1)
       setMesIni(c.mesIni || 'JAN'); setAnoIni(c.anoIni ?? 1911); setMesFim(c.mesFim || 'DEZ'); setAnoFim(c.anoFim ?? 2017)
@@ -2137,6 +2218,55 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
     } catch (erro) {
       setAvisoArquivo({ tipo:'erro', texto:`Não foi possível abrir a configuração: ${erro.message}` })
     }
+  }
+
+  const importarReservatorioProprio = async (evento) => {
+    const arquivo = evento.target.files?.[0]
+    evento.target.value = ''
+    if (!arquivo || !onImportPersonalizado) return
+    try {
+      const bytes = new Uint8Array(await arquivo.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      const dados = await onImportPersonalizado(arquivo.name, btoa(bin))
+      const cap = dados.capacidade_sugerida_hm3 || 10
+      const novo = {
+        ...ITEM_VAZIO,
+        nome: dados.nome,
+        cod: `custom_${Date.now()}`,
+        capacidade: cap,
+        est_evap: estacoesEvap[0]?.cod || '',
+        volPct: 50,
+        vol_inicial: cap * 0.5,
+        demanda1: 0.05,
+        demanda: 0.05,
+        serie_personalizada: dados.serie,
+        cav_personalizada: dados.cav,
+        evaporacao_personalizada_mm: dados.evaporacao_mm,
+      }
+      const substituirPrimeiro = items.length === 1 && !items[0].nome
+      const proximos = substituirPrimeiro ? [novo] : [...items, novo]
+      atualizarItems(proximos)
+      setPresetSel(''); setCenarioHidrossistema(null); setModoLocked(false)
+      setMesIni(dados.mes_inicial); setAnoIni(dados.ano_inicial)
+      setMesFim(dados.mes_final); setAnoFim(dados.ano_final)
+      setAvisoArquivo({ tipo: 'ok', texto: `Série própria importada: ${dados.nome} (${dados.total_meses} meses).` })
+    } catch (erro) {
+      setAvisoArquivo({ tipo: 'erro', texto: `Erro ao importar série: ${erro.message}` })
+    }
+  }
+
+  const baixarModeloCsv = () => {
+    const linhas = ['Ano;Mes;Vazao (m3/s)']
+    for (let ano = 2015; ano <= 2020; ano++) {
+      MESES.forEach((m, i) => {
+        const q = (i >= 1 && i <= 4) ? (0.8 + i * 0.25).toFixed(2) : '0.05'
+        linhas.push(`${ano};${m};${q}`)
+      })
+    }
+    const blob = new Blob([linhas.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'modelo_serie_reservatorio.csv' })
+    document.body.appendChild(a); a.click(); a.remove()
   }
 
   const rotuloCampo = {fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600,textTransform:'uppercase',letterSpacing:'0.05em'}
@@ -2173,16 +2303,25 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
 
       <Label icon={Database}>Reservatórios</Label>
       {items.map((res,i)=>(
-        <ResCard key={i} res={res} index={i} resList={resList} onChange={change} onRemove={idx=>atualizarItems(items.filter((_,j)=>j!==idx))} modoLocked={modoLocked} modo={modo} cenarioHidrossistema={cenarioHidrossistema}
+        <ResCard key={i} res={res} index={i} resList={resList} estacoesEvap={estacoesEvap} onChange={change} onRemove={idx=>{const rem=items.filter((_,j)=>j!==idx);atualizarItems(rem.length?rem:[{...ITEM_VAZIO}])}} modoLocked={modoLocked} modo={modo} cenarioHidrossistema={cenarioHidrossistema}
           erros={Object.fromEntries(Object.entries(validacao.itens[i]||{}).filter(([k])=>tentouEnviar || k!=='nome'))}/>
       ))}
 
-      <button onClick={()=>atualizarItems([...items,{...ITEM_VAZIO}])}
-        style={{width:'100%',padding:'6px',background:'none',border:'1.5px dashed var(--border)',borderRadius:'var(--radius-sm)',color:'var(--text-light)',fontSize:11,cursor:'pointer',marginBottom:2,transition:'all 0.15s'}}
-        onMouseEnter={e=>{e.currentTarget.style.borderColor='var(--orange)';e.currentTarget.style.color='var(--orange)';e.currentTarget.style.background='var(--orange-pale)'}}
-        onMouseLeave={e=>{e.currentTarget.style.borderColor='var(--border)';e.currentTarget.style.color='var(--text-light)';e.currentTarget.style.background='none'}}>
-        <Plus size={10} style={{marginRight:4}}/> Adicionar Reservatório
-      </button>
+      <div style={{display:'flex',gap:5,flexWrap:'wrap',marginBottom:2}}>
+        <button onClick={()=>atualizarItems([...items,{...ITEM_VAZIO}])}
+          style={{flex:1,padding:'6px',background:'none',border:'1.5px dashed var(--border)',borderRadius:'var(--radius-sm)',color:'var(--text-light)',fontSize:11,cursor:'pointer',transition:'all 0.15s'}}
+          onMouseEnter={e=>{e.currentTarget.style.borderColor='var(--orange)';e.currentTarget.style.color='var(--orange)';e.currentTarget.style.background='var(--orange-pale)'}}
+          onMouseLeave={e=>{e.currentTarget.style.borderColor='var(--border)';e.currentTarget.style.color='var(--text-light)';e.currentTarget.style.background='none'}}>
+          <Plus size={10} style={{marginRight:4}}/> Adicionar Reservatório
+        </button>
+      </div>
+      <div style={{display:'flex',gap:5,alignItems:'center',marginTop:5}}>
+        <label className="sim-ghost" style={{flex:1,justifyContent:'center',cursor:'pointer',fontSize:10.5}} title="Importar série mensal (.csv ou .xlsx com abas opcionais CAV e Evaporacao)">
+          <Upload size={11}/> Importar CSV/XLSX próprio
+          <input type="file" accept=".csv,.xlsx,.xlsm,.txt" onChange={importarReservatorioProprio} style={{display:'none'}} aria-label="Importar série própria de reservatório"/>
+        </label>
+        <button type="button" className="sim-ghost" onClick={baixarModeloCsv} style={{fontSize:10.5}} title="Baixar arquivo CSV de exemplo">Modelo</button>
+      </div>
 
       <Label icon={Settings2}>Modo de operação</Label>
       <div role="radiogroup" aria-label="Modo de operação" style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:5,marginBottom:4}}>
@@ -2202,6 +2341,10 @@ function ConfigPanel({ resList, presets, onSimulate, loading, onResChange, onRes
             <div style={rotuloCampo}>Atendimento da Transferência (%)</div>
             <FC type="number" min="0" max="100" step="1" aria-label="Atendimento da transferência (%)" value={atendimentoTransferencia} onChange={e=>setAtendimentoTransferencia(Math.max(0,Math.min(100,parseFloat(e.target.value)||0)))}/>
           </div>}
+          {modo==='Paralelo'&&<label style={{display:'flex',alignItems:'flex-start',gap:7,marginTop:8,fontSize:11,color:'var(--text-mid)',cursor:'pointer',lineHeight:1.35}}>
+            <input type="checkbox" checked={divisaoParcialParalelo} onChange={e=>setDivisaoParcialParalelo(e.target.checked)} style={{marginTop:2}}/>
+            <span>Permitir divisão parcial da demanda conjunta entre as unidades</span>
+          </label>}
         </div>
       )}
 
@@ -2389,9 +2532,12 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
     setActiveTab('meta')
   }, [curvasOtimizadas?.id])
 
+  const [estacoesEvap,setEstacoesEvap]=useState([])
+  const [gerandoPdf,setGerandoPdf]=useState(false)
+
   useEffect(()=>{
-    Promise.all([api.fetchReservatorios(),api.fetchPresets()])
-      .then(([r,p])=>{setResList(r);setPresets(p)})
+    Promise.all([api.fetchReservatorios(),api.fetchPresets(),api.fetchEstacoesEvap().catch(()=>[])])
+      .then(([r,p,ev])=>{setResList(r);setPresets(p);setEstacoesEvap(ev||[])})
       .catch(e=>setApiError(e.message))
   },[api])
 
@@ -2448,6 +2594,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         cenarioHidrossistema: payload.cenario_hidrossistema,
         indicadoresSistema: data.indicadores_sistema,
         cenarioHidrologicoNome: data.cenario_hidrologico?.nome,
+        divisaoParcialParalelo: Boolean(payload.divisao_parcial_paralelo),
         periodo: `${payload.mes_inicial}/${payload.ano_inicial}–${payload.mes_final}/${payload.ano_final}`,
         demandas: payload.reservatorios.map(r=>`${m3sToLps(r.demanda)} L/s`).join(', '),
         geradoEm: new Date(),
@@ -2473,6 +2620,45 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
     setResultados(null); setSimMeta(null); setError(null); setResultTab('indicadores'); setConfigRecolhida(false)
     setPlanoSecasSession(config.planoSecasSessao || {})
     setActiveTab(config.usarNiveisMeta ? 'meta' : 'padrao')
+  }
+
+  const exportarPdf = async () => {
+    if (!resultados || gerandoPdf) return
+    setGerandoPdf(true)
+    try {
+      const graficos_png = []
+      const alvoGrafico = document.querySelector('[data-chart-name]') || document.querySelector('.recharts-wrapper')
+      if (alvoGrafico) {
+        try {
+          const { default: html2canvas } = await import('html2canvas')
+          const canvas = await html2canvas(alvoGrafico, { backgroundColor: '#ffffff', scale: 1.5, logging: false })
+          graficos_png.push({ titulo: 'Volume armazenado / gráfico principal', imagem_base64: canvas.toDataURL('image/png') })
+        } catch { /* gera PDF mesmo sem captura do gráfico */ }
+      }
+      const blob = await api.gerarRelatorioPdf({
+        meta: {
+          titulo: resultados.map(r => r.reservatorio).join(' + '),
+          modo: simMeta?.modo || 'Individual',
+          periodo: simMeta?.periodo || '',
+          cenario_hidrologico: simMeta?.cenarioHidrologicoNome || 'Série histórica',
+          usar_niveis_meta: Boolean(simMeta?.usarNiveisMeta),
+          vazao_conjunta_lps: simMeta?.vazaoConjunta ? m3sToLps(simMeta.vazaoConjunta) : 0,
+          divisao_parcial_paralelo: Boolean(simMeta?.divisaoParcialParalelo),
+        },
+        resultados,
+        indicadores_sistema: simMeta?.indicadoresSistema || {},
+        graficos_png,
+      })
+      const nome = (resultados[0]?.reservatorio || 'simulacao').replace(/\s+/g, '_')
+      const url = URL.createObjectURL(blob)
+      const a = Object.assign(document.createElement('a'), { href: url, download: `relatorio_${nome}.pdf` })
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) {
+      setError(`Não foi possível gerar o PDF: ${e.message}`)
+    } finally {
+      setGerandoPdf(false)
+    }
   }
 
   // indica visualmente se há faixas customizadas ativas na sessão
@@ -2519,6 +2705,9 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
               {cenarioA&&<button className="sim-ghost" onClick={()=>{setCenarioA(null); if(resultTab==='comparar') setResultTab('indicadores')}} title="Remove o cenário fixado">
                 <Trash2 size={12}/> Remover cenário A
               </button>}
+              <button className="sim-ghost" onClick={exportarPdf} disabled={gerandoPdf} title="Exportar relatório técnico em PDF">
+                <FileText size={12}/> {gerandoPdf ? 'Gerando PDF...' : 'PDF'}
+              </button>
               <button className="sim-ghost" onClick={()=>exportExcel(resultados, simMeta?.modo||'Individual')}>
                 <FileSpreadsheet size={12}/> Excel
               </button>
@@ -2543,7 +2732,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
       <div className={`sim-layout${configRecolhida && resultados && !loading ? ' recolhido' : ''}`}>
 
         <div className={`sim-config-wrap${configRecolhida && resultados && !loading ? ' oculto' : ''}`}>
-        <ConfigPanel resList={resList} presets={presets} onSimulate={handleSimulate} loading={loading} onResChange={setActiveRes} onReset={handleReset} onPresetApply={handlePresetApply} appliedCurvas={curvasOtimizadas} acudeInicial={acudeInicial} obterExtrasConfig={obterExtrasConfig} onAbrirConfig={handleAbrirConfig}/>
+        <ConfigPanel resList={resList} presets={presets} estacoesEvap={estacoesEvap} onImportPersonalizado={(nome_arquivo, conteudo_base64)=>api.analisarPersonalizado({nome_arquivo, conteudo_base64})} onSimulate={handleSimulate} loading={loading} onResChange={setActiveRes} onReset={handleReset} onPresetApply={handlePresetApply} appliedCurvas={curvasOtimizadas} acudeInicial={acudeInicial} obterExtrasConfig={obterExtrasConfig} onAbrirConfig={handleAbrirConfig}/>
         </div>
 
         <div style={{display:'flex',flexDirection:'column',gap:12,minWidth:0}}>

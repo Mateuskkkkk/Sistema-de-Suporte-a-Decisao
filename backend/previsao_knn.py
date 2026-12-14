@@ -219,6 +219,36 @@ def pesos_lall_sharma(k: int) -> np.ndarray:
     return inv / inv.sum()
 
 
+def pesos_gaussianos(distancias: np.ndarray) -> np.ndarray:
+    """Pesos decrescentes suaves por kernel gaussiano com largura na k-ésima distância."""
+    d = np.asarray(distancias, dtype=float)
+    largura = float(d[-1]) if len(d) else 0.0
+    if not math.isfinite(largura) or largura <= 1e-9:
+        return np.full(len(d), 1.0 / max(len(d), 1), dtype=float)
+    w = np.exp(-0.5 * (d / largura) ** 2)
+    soma = float(w.sum())
+    return w / soma if soma > 0 else np.full(len(d), 1.0 / len(d), dtype=float)
+
+
+def pesos_preditores_correlacao(X_hist: np.ndarray, quadra_hist: np.ndarray) -> np.ndarray:
+    """Pesos não negativos dos preditores proporcionais à |correlação| com ln(1 + quadra)."""
+    p = X_hist.shape[1]
+    y = np.log1p(np.maximum(np.asarray(quadra_hist, dtype=float), 0.0))
+    if p == 0:
+        return np.array([], dtype=float)
+    if len(y) < 3 or float(y.std()) == 0.0:
+        return np.full(p, 1.0 / p, dtype=float)
+    brutos = np.zeros(p, dtype=float)
+    for j in range(p):
+        col = X_hist[:, j]
+        if float(col.std()) > 0.0:
+            corr = float(np.corrcoef(col, y)[0, 1])
+            if math.isfinite(corr):
+                brutos[j] = abs(corr)
+    soma = float(brutos.sum())
+    return brutos / soma if soma > 1e-12 else np.full(p, 1.0 / p, dtype=float)
+
+
 def padronizar(X_hist: np.ndarray, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Padroniza com média e desvio (ddof = 1) só dos anos do histórico."""
     media = X_hist.mean(axis=0)
@@ -234,6 +264,7 @@ def probabilidades(
     k: Optional[int] = None,
     climatologia: bool = False,
     pesos: str = "lall_sharma",
+    pesos_preditores: Optional[Sequence[float]] = None,
 ) -> dict:
     """Probabilidade de cada ano do histórico e a lista ordenada dos vizinhos."""
     n = X_hist.shape[0]
@@ -248,10 +279,19 @@ def probabilidades(
     if not 1 <= k <= n:
         raise ValueError(f"k deve estar entre 1 e {n} (anos disponíveis).")
     Z, z, _, _ = padronizar(X_hist, x)
-    dist = np.sqrt(((Z - z) ** 2).sum(axis=1))
+    if pesos_preditores is not None:
+        wp = np.asarray(pesos_preditores, dtype=float)
+        dist = np.sqrt(((Z - z) ** 2 * wp).sum(axis=1))
+    else:
+        dist = np.sqrt(((Z - z) ** 2).sum(axis=1))
     # empate de distância: o ano mais antigo vem primeiro, para o resultado ser determinístico
     ordem = np.lexsort((anos_hist, dist))[:k]
-    w = pesos_lall_sharma(k) if pesos == "lall_sharma" else np.full(k, 1.0 / k)
+    if pesos == "lall_sharma":
+        w = pesos_lall_sharma(k)
+    elif pesos == "gaussiano":
+        w = pesos_gaussianos(dist[ordem])
+    else:
+        w = np.full(k, 1.0 / k)
     prob = np.zeros(n)
     prob[ordem] = w
     return {"k": k, "prob": prob, "ordem": ordem, "distancias": dist[ordem], "pesos": w}
@@ -273,6 +313,7 @@ def prever(
     climatologia: bool = False,
     pesos: str = "lall_sharma",
     indices_quadra_horizonte: Optional[Sequence[int]] = None,
+    pesos_preditores: Optional[Sequence[float]] = None,
 ) -> dict:
     """Gera os cenários e os resumos de uma previsão (ou da climatologia).
 
@@ -281,7 +322,10 @@ def prever(
     """
     if n_cenarios < 1:
         raise ValueError("O número de cenários deve ser positivo.")
-    res = probabilidades(X_hist, anos_hist, x, k=k, climatologia=climatologia, pesos=pesos)
+    res = probabilidades(
+        X_hist, anos_hist, x, k=k, climatologia=climatologia,
+        pesos=pesos, pesos_preditores=pesos_preditores,
+    )
     ordem, w = res["ordem"], res["pesos"]
     rng = np.random.default_rng(int(semente))
     sorteio = rng.choice(len(ordem), size=int(n_cenarios), replace=True, p=w)
@@ -367,6 +411,7 @@ def desempenho_loo(
     indices_quadra_horizonte: Sequence[int],
     k: Optional[int] = None,
     pesos: str = "lall_sharma",
+    ponderar_preditores: bool = False,
 ) -> dict:
     """Validação deixando um ano de fora sobre o histórico da previsão.
 
@@ -385,8 +430,12 @@ def desempenho_loo(
     pontos, crps, crps_clim = [], [], []
     for i in range(n):
         treino = np.arange(n) != i
-        res = probabilidades(X_hist[treino], anos_hist[treino], X_hist[i], k=k_treino, pesos=pesos)
         q_treino = quadra[treino]
+        wp = pesos_preditores_correlacao(X_hist[treino], q_treino) if ponderar_preditores else None
+        res = probabilidades(
+            X_hist[treino], anos_hist[treino], X_hist[i],
+            k=k_treino, pesos=pesos, pesos_preditores=wp,
+        )
         prob = res["prob"]
         clim = np.full(n - 1, 1.0 / (n - 1))
         pontos.append({
@@ -405,12 +454,59 @@ def desempenho_loo(
         "metodo": "deixando um ano de fora",
         "n_anos": n,
         "k": int(k_treino if k_treino is not None else k_padrao(n - 1)),
+        "pesos": pesos,
+        "ponderar_preditores": bool(ponderar_preditores),
         "previsao_pontual": "média ponderada das quadras dos vizinhos",
         "nse": nash_sutcliffe(obs, prev),
         "r2": coeficiente_determinacao(obs, prev),
         "nse_mediana": nash_sutcliffe(obs, [p["mediana"] for p in pontos]),
         "crpss": float("nan") if media_clim == 0 else float(1.0 - np.mean(crps) / media_clim),
         "pontos": pontos,
+    }
+
+
+def calibrar_hiperparametros(
+    X_hist: np.ndarray,
+    anos_hist: np.ndarray,
+    S_hist: np.ndarray,
+    indices_quadra_horizonte: Sequence[int],
+) -> dict:
+    """Escolhe k, esquema de pesos e ponderação de preditores que maximizam o CRPSS em LOO-CV."""
+    n = len(anos_hist)
+    if n < 6:
+        base = desempenho_loo(X_hist, anos_hist, S_hist, indices_quadra_horizonte)
+        return {
+            "k": base["k"],
+            "pesos": "lall_sharma",
+            "ponderar_preditores": False,
+            "desempenho": base,
+            "pesos_preditores": None,
+        }
+    k_base = k_padrao(n - 1)
+    candidatos_k = sorted({min(n - 1, max(3, kv)) for kv in (k_base, 15, 20, 25, 30, 35)})
+    melhor = None
+    melhor_crpss = -math.inf
+    for k_cand in candidatos_k:
+        for esq in ("gaussiano", "uniforme", "lall_sharma"):
+            for pond in (True, False):
+                av = desempenho_loo(
+                    X_hist, anos_hist, S_hist, indices_quadra_horizonte,
+                    k=k_cand, pesos=esq, ponderar_preditores=pond,
+                )
+                crpss = av["crpss"]
+                if math.isfinite(crpss) and crpss > melhor_crpss:
+                    melhor_crpss = crpss
+                    melhor = (k_cand, esq, pond, av)
+    assert melhor is not None
+    k_sel, esq_sel, pond_sel, av_sel = melhor
+    quadra_all = S_hist[:, list(indices_quadra_horizonte)].sum(axis=1)
+    wp_final = pesos_preditores_correlacao(X_hist, quadra_all) if pond_sel else None
+    return {
+        "k": int(k_sel),
+        "pesos": esq_sel,
+        "ponderar_preditores": bool(pond_sel),
+        "desempenho": av_sel,
+        "pesos_preditores": None if wp_final is None else wp_final.tolist(),
     }
 
 

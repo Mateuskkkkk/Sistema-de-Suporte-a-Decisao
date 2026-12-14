@@ -10,12 +10,14 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, model_validator
 
-from forecast_engine import router as previsao_router
+from importacao_personalizada import analisar_arquivo_personalizado
 from optimizer_engine import router as otimizador_router
 from previsao_knn_api import router as previsao_knn_router
 from otimizador_pareto import router as pareto_router
+from relatorio_pdf import gerar_relatorio_pdf
 from simulador import (  # noqa: F401  (reexportados para os testes e scripts)
     FOGAREIRO_QUIXERAMOBIM_CENARIO_1,
     FOGAREIRO_QUIXERAMOBIM_CENARIO_1_ID,
@@ -48,7 +50,6 @@ app.add_middleware(
 
 app.include_router(otimizador_router)
 app.include_router(pareto_router)
-app.include_router(previsao_router)
 app.include_router(previsao_knn_router)
 
 # banco de dados ao lado deste arquivo, independentemente da pasta de execução
@@ -124,6 +125,9 @@ class FaixaCustom(BaseModel):
         return self
 
 
+MODOS_FONTE_COMPLEMENTAR = {"falha", "racionamento", "sempre"}
+
+
 class Reservatorio(BaseModel):
     nome: str
     cod: str
@@ -133,6 +137,12 @@ class Reservatorio(BaseModel):
     demanda: float
     gatilho: float
     plano_secas_custom: Optional[List[FaixaCustom]] = None  # faixas editadas na sessão
+    # opções avançadas (desligadas por padrão)
+    fonte_complementar: float = 0.0  # m³/s
+    fonte_complementar_modo: str = "falha"
+    serie_personalizada: Optional[List[dict]] = None
+    cav_personalizada: Optional[List[dict]] = None
+    evaporacao_personalizada_mm: Optional[List[float]] = None
 
     @model_validator(mode="after")
     def validar(self):
@@ -149,6 +159,13 @@ class Reservatorio(BaseModel):
             raise ValueError(f"{nome}: a demanda não pode ser negativa.")
         if not 0.0 <= self.gatilho <= 100.0:
             raise ValueError(f"{nome}: o gatilho deve estar entre 0 e 100% da capacidade.")
+        if self.fonte_complementar < 0:
+            raise ValueError(f"{nome}: a vazão da fonte complementar não pode ser negativa.")
+        self.fonte_complementar_modo = str(self.fonte_complementar_modo or "falha").strip().lower()
+        if self.fonte_complementar_modo not in MODOS_FONTE_COMPLEMENTAR:
+            raise ValueError(f"{nome}: modo de fonte complementar inválido ({self.fonte_complementar_modo}).")
+        if self.evaporacao_personalizada_mm is not None and len(self.evaporacao_personalizada_mm) != 12:
+            raise ValueError(f"{nome}: a evaporação personalizada deve conter exatamente 12 valores mensais.")
         return self
 
 
@@ -169,6 +186,7 @@ class SimulacaoRequest(BaseModel):
     seca_ano_inicial: Optional[int] = None
     seca_ano_final: Optional[int] = None
     semente: int = 1
+    divisao_parcial_paralelo: bool = False
 
     @model_validator(mode="after")
     def validar(self):
@@ -451,6 +469,58 @@ def listar_cenarios_hidrologicos():
     return [{"id": chave, "nome": nome} for chave, nome in CENARIOS_HIDROLOGICOS.items()]
 
 
+@app.get("/api/evaporacao/estacoes")
+def listar_estacoes_evaporacao():
+    conexao = get_db_connection()
+    try:
+        linhas = conexao.execute(
+            'SELECT COD, MUNICIPIO, JAN, FEV, MAR, ABR, MAI, JUN, JUL, AGO, "SET", OUT, NOV, DEZ, TOTAL FROM evaporacao ORDER BY MUNICIPIO'
+        ).fetchall()
+    finally:
+        conexao.close()
+    return [
+        {
+            "cod": str(r[0]),
+            "municipio": corrigir_mojibake(r[1]),
+            "evap_mensal_mm": [float_seguro(v) for v in r[2:14]],
+            "total_mm": float_seguro(r[14]),
+        }
+        for r in linhas
+    ]
+
+
+class ArquivoPersonalizadoRequest(BaseModel):
+    nome_arquivo: str
+    conteudo_base64: str
+
+
+@app.post("/api/reservatorio-personalizado/analisar")
+def analisar_reservatorio_personalizado_api(req: ArquivoPersonalizadoRequest):
+    try:
+        return analisar_arquivo_personalizado(req.nome_arquivo, req.conteudo_base64)
+    except ValueError as erro:
+        raise HTTPException(status_code=400, detail=str(erro))
+
+
+class RelatorioPdfRequest(BaseModel):
+    meta: dict = {}
+    resultados: List[dict]
+    indicadores_sistema: dict = {}
+    graficos_png: List[dict] = []
+
+
+@app.post("/api/relatorio/pdf")
+def gerar_relatorio_pdf_api(req: RelatorioPdfRequest):
+    if not req.resultados:
+        raise HTTPException(status_code=400, detail="Envie ao menos um resultado de simulação para gerar o relatório.")
+    pdf_bytes = gerar_relatorio_pdf(req.model_dump())
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="relatorio_simulacao.pdf"'},
+    )
+
+
 @app.get("/api/plano-secas/{cod_acude}")
 def obter_plano_secas(cod_acude: str):
     try:
@@ -500,9 +570,50 @@ def mapear_fonte_vazoes(req: SimulacaoRequest, periodo, vazoes_por_res):
     return None
 
 
+def _vazoes_personalizadas(lista: List[dict]) -> Dict[Tuple[int, int], float]:
+    vazoes: Dict[Tuple[int, int], float] = {}
+    for item in lista:
+        ano = int(float_seguro(item.get("ano")))
+        mes_raw = item.get("mes_num") or item.get("mes")
+        if isinstance(mes_raw, (int, float)):
+            mes_num = int(mes_raw)
+        else:
+            mes_num = ORDEM_MESES.get(str(mes_raw).upper()[:3], 0)
+        if not (1 <= mes_num <= 12):
+            continue
+        vazoes[(ano, mes_num)] = max(0.0, float_seguro(item.get("vazao_m3s")))
+    return vazoes
+
+
+def _cav_personalizada(lista: List[dict], capacidade_hm3: float):
+    pontos = []
+    for item in lista:
+        if "volume_hm3" in item:
+            v = float_seguro(item.get("volume_hm3"))
+        else:
+            v = float_seguro(item.get("volume_m3")) / 1e6
+        a = float_seguro(item.get("area_km2"))
+        pontos.append((max(0.0, v), max(0.0, a)))
+    pontos.sort(key=lambda t: t[0])
+    if len(pontos) < 2:
+        return np.array([0.0, max(float(capacidade_hm3), 0.01)], dtype=float), np.array([0.0, 0.0], dtype=float)
+    return (
+        np.fromiter((v for v, _ in pontos), dtype=float),
+        np.fromiter((a for _, a in pontos), dtype=float),
+    )
+
+
 def montar_series(req: SimulacaoRequest, conexao):
-    nomes = [resolver_nome_reservatorio(conexao, r.nome) for r in req.reservatorios]
-    vazoes_por_res = [ler_vazoes_brutas(conexao, nome) for nome in nomes]
+    nomes = []
+    vazoes_por_res = []
+    for r in req.reservatorios:
+        if r.serie_personalizada:
+            nomes.append(str(r.nome).strip())
+            vazoes_por_res.append(_vazoes_personalizadas(r.serie_personalizada))
+        else:
+            nome = resolver_nome_reservatorio(conexao, r.nome)
+            nomes.append(nome)
+            vazoes_por_res.append(ler_vazoes_brutas(conexao, nome))
     p_ini = int(req.ano_inicial) * 12 + ORDEM_MESES[req.mes_inicial]
     p_fim = int(req.ano_final) * 12 + ORDEM_MESES[req.mes_final]
 
@@ -527,7 +638,10 @@ def montar_series(req: SimulacaoRequest, conexao):
                 raise HTTPException(status_code=400, detail=f"A série de {nome} não possui vazão em {MESES[fonte[1] - 1]}/{fonte[0]}.")
             valores.append(vazoes[fonte] * fator)
             anos_fonte.append(fonte[0])
-        evap_mensal = ler_evaporacao_mensal(conexao, reservatorio.est_evap)
+        if reservatorio.evaporacao_personalizada_mm is not None:
+            evap_mensal = np.array([max(0.0, float_seguro(v)) for v in reservatorio.evaporacao_personalizada_mm], dtype=float)
+        else:
+            evap_mensal = ler_evaporacao_mensal(conexao, reservatorio.est_evap)
         meses_num = np.fromiter((m for _, m in periodo), dtype=np.int16)
         series.append({
             "nome_reservatorio": nome,
@@ -591,6 +705,8 @@ def montar_registros_simulador(serie, saida, modo_id):
         }
         if modo_id == "paralelo":
             registro["Responsável Demanda Conjunta"] = "Sim" if saida["responsavel_conjunta"][i] else "Não"
+        if np.any(saida["fonte_complementar"] > 1e-12):
+            registro["Fonte Complementar (m³/s)"] = float(saida["fonte_complementar"][i])
         if serie.get("anos_fonte"):
             registro["Ano de Origem da Vazão"] = int(serie["anos_fonte"][i])
         registros.append(registro)
@@ -607,7 +723,10 @@ def processar_simulacao_api(req: SimulacaoRequest):
     try:
         series = montar_series(req, conexao)
         for reservatorio in req.reservatorios:
-            cav_vol, cav_area = ler_cav(conexao, reservatorio.cod, reservatorio.capacidade)
+            if reservatorio.cav_personalizada:
+                cav_vol, cav_area = _cav_personalizada(reservatorio.cav_personalizada, reservatorio.capacidade)
+            else:
+                cav_vol, cav_area = ler_cav(conexao, reservatorio.cod, reservatorio.capacidade)
             params.append({
                 "cod": str(reservatorio.cod),
                 "cav_vol": cav_vol,
@@ -622,6 +741,8 @@ def processar_simulacao_api(req: SimulacaoRequest):
                 "vol_ini": float(reservatorio.vol_inicial),
                 "demanda_nominal": float(reservatorio.demanda),
                 "gatilho": float(reservatorio.gatilho),
+                "fonte_complementar": float(reservatorio.fonte_complementar),
+                "fonte_complementar_modo": reservatorio.fonte_complementar_modo,
             })
     finally:
         conexao.close()
@@ -631,6 +752,7 @@ def processar_simulacao_api(req: SimulacaoRequest):
         saidas = simular_sistema_n(
             series, params, req.modo, req.vazao_conjunta, req.atendimento_transferencia,
             cenario_hidrossistema_ativo,
+            divisao_parcial_paralelo=req.divisao_parcial_paralelo,
         )
     except ValueError as erro:
         raise HTTPException(status_code=400, detail=str(erro))

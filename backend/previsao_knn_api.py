@@ -9,7 +9,10 @@ indices_climaticos, preenchida por scripts/atualizar_indices_noaa.py.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sqlite3
+import time
+import urllib.request
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -74,6 +77,10 @@ def ler_vazoes_hm3(conexao, nome: str):
 # ---------------------------------------------------------------------------
 # Requisições
 # ---------------------------------------------------------------------------
+ESQUEMAS_PESOS = {"lall_sharma", "gaussiano", "uniforme"}
+_CACHE_VOLUMES = {"ts": 0.0, "data": None, "mapa": {}}
+
+
 class CenariosRequest(BaseModel):
     reservatorio: str
     mes_emissao: int = Field(12, ge=1, le=12)
@@ -86,6 +93,10 @@ class CenariosRequest(BaseModel):
     ano_inicial_historico: int = ANO_INICIAL_PADRAO
     ano_final_historico: Optional[int] = None
     incluir_cenarios: bool = True
+    # calibração opcional (desligada por padrão)
+    calibrar: bool = False
+    pesos: str = "lall_sharma"
+    ponderar_preditores: bool = False
 
     @model_validator(mode="after")
     def validar(self):
@@ -100,6 +111,9 @@ class CenariosRequest(BaseModel):
             raise ValueError(str(erro))
         if self.ano_final_historico is not None and self.ano_final_historico < self.ano_inicial_historico:
             raise ValueError("O ano final do histórico é anterior ao inicial.")
+        self.pesos = str(self.pesos or "lall_sharma").strip().lower()
+        if self.pesos not in ESQUEMAS_PESOS:
+            raise ValueError(f"Esquema de pesos desconhecido: {self.pesos}.")
         return self
 
 
@@ -156,8 +170,38 @@ def calcular_previsao(req: CenariosRequest, conexao, anos_permitidos: Optional[s
         raise HTTPException(status_code=400, detail=f"k = {req.k} é maior que o número de anos disponíveis ({n}).")
 
     iq = pk.indices_quadra(req.mes_emissao)
-    prev = pk.prever(hist["X"], hist["anos"], hist["S"], x, k=req.k, n_cenarios=req.n_cenarios,
-                     semente=req.semente, indices_quadra_horizonte=iq)
+    k_usado = req.k
+    pesos_usado = req.pesos
+    ponderar_usado = req.ponderar_preditores
+    pesos_pred = None
+    calibracao_info = None
+    desempenho_precalc = None
+
+    if req.calibrar:
+        cal = pk.calibrar_hiperparametros(hist["X"], hist["anos"], hist["S"], iq)
+        k_usado = cal["k"]
+        pesos_usado = cal["pesos"]
+        ponderar_usado = cal["ponderar_preditores"]
+        pesos_pred = cal["pesos_preditores"]
+        desempenho_precalc = cal["desempenho"]
+        calibracao_info = {
+            "ativa": True,
+            "k_escolhido": cal["k"],
+            "pesos_escolhidos": cal["pesos"],
+            "ponderar_preditores": cal["ponderar_preditores"],
+            "pesos_preditores": (
+                {p: float(w) for p, w in zip(preditores, pesos_pred)} if pesos_pred is not None else None
+            ),
+        }
+    elif ponderar_usado:
+        quadra_all = hist["S"][:, list(iq)].sum(axis=1)
+        pesos_pred = pk.pesos_preditores_correlacao(hist["X"], quadra_all).tolist()
+
+    prev = pk.prever(
+        hist["X"], hist["anos"], hist["S"], x, k=k_usado, n_cenarios=req.n_cenarios,
+        semente=req.semente, pesos=pesos_usado, indices_quadra_horizonte=iq,
+        pesos_preditores=pesos_pred,
+    )
     clim = pk.prever(hist["X"], hist["anos"], hist["S"], None, n_cenarios=req.n_cenarios,
                      semente=req.semente, climatologia=True, indices_quadra_horizonte=iq)
     observado = pk.sequencia(ano_alvo, req.mes_emissao, vazoes)
@@ -182,6 +226,9 @@ def calcular_previsao(req: CenariosRequest, conexao, anos_permitidos: Optional[s
             "excluidos": hist["excluidos"],
         },
         "k": prev["k"],
+        "pesos": pesos_usado,
+        "ponderar_preditores": ponderar_usado,
+        "calibracao": calibracao_info,
         "n_cenarios": req.n_cenarios,
         "semente": req.semente,
         "vizinhos": prev["vizinhos"],
@@ -197,11 +244,17 @@ def calcular_previsao(req: CenariosRequest, conexao, anos_permitidos: Optional[s
         "quadra_observada": None if observado is None else float(observado[iq].sum()),
         "fonte_indices": ler_fonte_indices(conexao),
     }
-    try:
-        resposta["desempenho"] = pk.desempenho_loo(hist["X"], hist["anos"], hist["S"], iq, k=prev["k"])
-    except ValueError as erro:
-        resposta["desempenho"] = None
-        resposta["desempenho_erro"] = str(erro)
+    if desempenho_precalc is not None:
+        resposta["desempenho"] = desempenho_precalc
+    else:
+        try:
+            resposta["desempenho"] = pk.desempenho_loo(
+                hist["X"], hist["anos"], hist["S"], iq,
+                k=prev["k"], pesos=pesos_usado, ponderar_preditores=ponderar_usado,
+            )
+        except ValueError as erro:
+            resposta["desempenho"] = None
+            resposta["desempenho_erro"] = str(erro)
     if req.incluir_cenarios:
         resposta["cenarios"] = prev["cenarios"]
         resposta["anos_sorteados"] = prev["anos_sorteados"]
@@ -346,3 +399,58 @@ def simular_com_previsao(req: SimularPrevisaoRequest):
         "climatologia": _resumir(clim["anos_sorteados"], por_ano, reservatorios),
     }
     return pk.para_json(resposta)
+
+
+@router.get("/volume-atual/{cod}")
+def obter_volume_atual_portal(cod: str):
+    """Consulta sob demanda o volume mais recente de um açude no Portal Hidrológico do Ceará."""
+    agora = time.time()
+    if agora - _CACHE_VOLUMES["ts"] > 900 or not _CACHE_VOLUMES["mapa"]:
+        hoje = dt.date.today()
+        encontrado = None
+        data_ok = None
+        for dias in range(7):
+            d_str = (hoje - dt.timedelta(days=dias)).isoformat()
+            url = f"https://www.hidro.ce.gov.br/reservatorio-nivel?data={d_str}"
+            req_http = urllib.request.Request(url, headers={"User-Agent": "SSD-Reservatorios-CE/2.0"})
+            try:
+                with urllib.request.urlopen(req_http, timeout=15) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                lista = (payload.get("data") or {}).get("list") or []
+                if lista:
+                    encontrado = {
+                        str((it.get("reservatorio") or {}).get("id")): it
+                        for it in lista
+                        if (it.get("reservatorio") or {}).get("id") is not None
+                    }
+                    data_ok = d_str
+                    break
+            except Exception:
+                continue
+        if not encontrado:
+            raise HTTPException(
+                status_code=502,
+                detail="Não foi possível consultar o volume atual no Portal Hidrológico do Ceará.",
+            )
+        _CACHE_VOLUMES.update({"ts": agora, "data": data_ok, "mapa": encontrado})
+
+    item = _CACHE_VOLUMES["mapa"].get(str(cod).strip())
+    if not item:
+        raise HTTPException(
+            status_code=404,
+            detail=f"O açude COD {cod} não tem leitura diária recente no Portal Hidrológico.",
+        )
+    res = item.get("reservatorio") or {}
+    vol = item.get("volume") or {}
+    niv = item.get("nivel") or {}
+    return pk.para_json({
+        "cod": str(cod),
+        "nome": res.get("nome"),
+        "data": vol.get("data") or niv.get("data") or _CACHE_VOLUMES["data"],
+        "volume_hm3": vol.get("valor"),
+        "volume_percent": vol.get("perc"),
+        "capacidade_hm3": res.get("capacidade"),
+        "cota_m": niv.get("valor"),
+        "sangrando": bool(niv.get("sangrando")),
+        "fonte": "Portal Hidrológico do Ceará (COGERH/FUNCEME)",
+    })

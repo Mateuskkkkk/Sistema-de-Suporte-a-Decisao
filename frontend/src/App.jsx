@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { CloudRain, Droplets, Map as MapaIcone, Moon, SlidersHorizontal, Sun, Waves } from 'lucide-react'
 import Inicio from './Inicio'
-import SimuladorHidrico from './Simulador'
-import OtimizadorMeta from './OtimizadorMeta'
-import PrevisaoVazoes from './PrevisaoVazoes'
-import PainelPrevisao from './PrevisaoCenarios'
 import ChartExportMenu from './components/ChartExportMenu'
 import { CSS_CONFIG, VARS_ESCURO } from './tema'
+
+const SimuladorHidrico = lazy(() => import('./Simulador'))
+const OtimizadorMeta = lazy(() => import('./OtimizadorMeta'))
+const PrevisaoVazoes = lazy(() => import('./PrevisaoVazoes'))
+const PainelPrevisao = lazy(() => import('./PrevisaoCenarios'))
 
 // Módulos da barra lateral, na ordem de uso.
 const MODULOS = [
@@ -84,19 +85,33 @@ export default function App() {
   // altura do cabeçalho fixo do módulo ativo, usada pelos painéis que também ficam fixos
   useEffect(() => {
     const raiz = document.documentElement
-    let obs = null
+    let obsResize = null
+    let obsMut = null
+    let alvoAtual = null
     const medir = () => {
       const el = document.querySelector('.mod-topo')
       const fixo = el && getComputedStyle(el).position === 'sticky'
       raiz.style.setProperty('--topo-h', fixo ? `${el.offsetHeight}px` : '0px')
+      if (el && el !== alvoAtual && 'ResizeObserver' in window) {
+        obsResize?.disconnect()
+        obsResize = new ResizeObserver(medir)
+        obsResize.observe(el)
+        alvoAtual = el
+      }
     }
-    const quadro = requestAnimationFrame(() => {
-      medir()
-      const el = document.querySelector('.mod-topo')
-      if (el && 'ResizeObserver' in window) { obs = new ResizeObserver(medir); obs.observe(el) }
-    })
+    const quadro = requestAnimationFrame(medir)
+    const conteudo = document.querySelector('.app-conteudo')
+    if (conteudo && 'MutationObserver' in window) {
+      obsMut = new MutationObserver(medir)
+      obsMut.observe(conteudo, { childList: true, subtree: true })
+    }
     window.addEventListener('resize', medir)
-    return () => { cancelAnimationFrame(quadro); obs?.disconnect(); window.removeEventListener('resize', medir) }
+    return () => {
+      cancelAnimationFrame(quadro)
+      obsResize?.disconnect()
+      obsMut?.disconnect()
+      window.removeEventListener('resize', medir)
+    }
   }, [view])
 
   return (
@@ -140,6 +155,7 @@ export default function App() {
       <main className="app-conteudo">
 
       <div key={view} className="app-transicao">
+      <Suspense fallback={<div style={{ padding: '48px 26px', color: 'var(--text-light)', fontSize: 13 }}>Carregando módulo...</div>}>
       {view === 'inicio' ? (
         <Inicio
           apiUrl={apiUrl}
@@ -173,6 +189,7 @@ export default function App() {
       ) : (
         <PainelPrevisao apiUrl={apiUrl} acudeInicial={acudeInicial} darkMode={darkMode} />
       )}
+      </Suspense>
       </div>
       </main>
       <ChartExportMenu />
