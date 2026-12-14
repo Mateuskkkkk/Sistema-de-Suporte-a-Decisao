@@ -1,11 +1,12 @@
-"""Testes das funcionalidades da versão 1.1 e dos resultados de referência do TCC.
+"""Testes das funcionalidades da versão 1.1 e dos resultados de referência.
 
-Os valores de referência (142 falhas em Mundaú, 42 meses de falha da demanda
-conjunta em Carnaubal–Barragem do Batalhão, 257 meses de transferência em
-Fogareiro–Quixeramobim) são os publicados no TCC e precisam continuar sendo
-reproduzidos com as opções padrão.
+Mundaú (142 falhas) e Fogareiro–Quixeramobim (257 meses de transferência)
+mantêm os valores do TCC. Carnaubal–Barragem do Batalhão reflete a batimetria
+atualizada do Portal Hidrológico do Ceará (38 meses de falha da demanda
+conjunta; a versão original do TCC, com 42 meses, está congelada na tag tcc-v1.0).
 """
 import math
+import sqlite3
 import unittest
 
 import numpy as np
@@ -59,12 +60,32 @@ class ResultadosDeReferenciaTests(unittest.TestCase):
             modo="Paralelo", conjunta_lps=160,
         )
         sistema = r["indicadores_sistema"]
-        self.assertEqual(sistema["meses_falha_demanda_conjunta"], 42)
+        # Com a batimetria atual do Portal Hidrológico (Barragem do Batalhão 2,77 hm³; TCC original na tag tcc-v1.0 tinha 42).
+        self.assertEqual(sistema["meses_falha_demanda_conjunta"], 38)
         self.assertEqual(sistema["falhas_sistemicas"], 0)
-        self.assertEqual(sistema["meses_por_unidade_responsavel"], [1202, 130])
-        self.assertAlmostEqual(sistema["atendimento_demanda_conjunta_percent"], 97.57, places=2)
+        self.assertEqual(sistema["meses_por_unidade_responsavel"], [1194, 138])
+        self.assertAlmostEqual(sistema["atendimento_demanda_conjunta_percent"], 97.74, places=2)
         responsavel = [d["Responsável Demanda Conjunta"] for d in r["resultados"][1]["dados"]]
-        self.assertEqual(responsavel.count("Sim"), 130)
+        self.assertEqual(responsavel.count("Sim"), 138)
+
+    def test_cav_coerente_com_capacidade_dos_acudes(self):
+        with sqlite3.connect(main.DB_PATH) as con:
+            acudes = con.execute('SELECT COD, CORPO, "CAPAC (m³)" FROM acudes').fetchall()
+            self.assertEqual(len(acudes), 155)
+            for cod, corpo, cap in acudes:
+                linhas = con.execute(
+                    'SELECT COTA, "VOLUME (m³)", "AREA (km²)" FROM cav WHERE COD = ? ORDER BY COTA ASC',
+                    (str(cod),),
+                ).fetchall()
+                self.assertGreaterEqual(len(linhas), 2, f"CAV ausente ou curta para {cod} ({corpo})")
+                vmax = max(float(v) for _, v, _ in linhas)
+                self.assertLessEqual(
+                    float(cap), vmax * 1.005,
+                    f"Capacidade de {cod} ({corpo}) excede o máximo da CAV ({cap} > {vmax})",
+                )
+            fonte = con.execute("SELECT fonte, total_acudes FROM cav_fonte WHERE id = 1").fetchone()
+            self.assertIsNotNone(fonte)
+            self.assertEqual(fonte[1], 155)
 
     def test_fogareiro_quixeramobim_transferencia(self):
         sistema = fogareiro_quixeramobim()["indicadores_sistema"]
