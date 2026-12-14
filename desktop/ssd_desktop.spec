@@ -1,5 +1,6 @@
 # Especificação do PyInstaller para a versão desktop.
 # Uso (na raiz do repositório):  pyinstaller desktop/ssd_desktop.spec --noconfirm
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
@@ -47,10 +48,18 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="SSD-Reservatorios",
-    console=False,  # sem janela de terminal
+    console=sys.platform.startswith("linux"),  # sem janela de terminal no Windows e macOS
     icon=str(raiz / "desktop" / "icone.ico") if (raiz / "desktop" / "icone.ico").exists() else None,
 )
 
 # pasta única (onedir): abre bem mais rápido que um .exe único, que precisaria
 # extrair todas as bibliotecas a cada execução
 coll = COLLECT(exe, a.binaries, a.datas, name="SSD-Reservatorios")
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="SSD-Reservatorios.app",
+        icon=str(raiz / "desktop" / "icone.icns") if (raiz / "desktop" / "icone.icns").exists() else None,
+        bundle_identifier="br.ufc.ssd-reservatorios",
+    )

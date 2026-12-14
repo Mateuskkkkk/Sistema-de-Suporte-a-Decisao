@@ -1,4 +1,4 @@
-# Versão desktop (Windows)
+# Versão desktop (Windows, macOS e Linux)
 
 Gera um programa que abre o SSD numa janela própria, sem precisar de internet,
 de servidor ou de rodar comandos. Por dentro, o programa sobe a API num endereço
@@ -68,5 +68,7 @@ Se quiser um instalador com atalho no menu Iniciar, use o
 - **Sem janela nativa:** `SSD-Reservatorios.exe --navegador` abre a interface no
   navegador padrão (por exemplo, o Firefox). `--porta=8765` fixa a porta local.
 - **Ícone:** salve um `desktop\icone.ico` antes de gerar e ele será usado no .exe.
-- O executável é gerado para o sistema em que foi construído: para Windows,
-  gere no Windows.
+- O executável é gerado para o sistema em que foi construído (Windows, macOS ou
+  Linux). Para gerar e publicar os três pacotes automaticamente nas Releases do
+  GitHub, crie e envie uma tag `v*` (por exemplo: `git tag v2.0.0 && git push
+  origin v2.0.0`), que aciona o workflow `.github/workflows/release-desktop.yml`.

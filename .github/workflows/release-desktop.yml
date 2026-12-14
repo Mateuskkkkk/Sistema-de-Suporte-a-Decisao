@@ -1,0 +1,177 @@
+name: Release Desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release a publicar (ex.: v2.0.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  construir:
+    name: Build (${{ matrix.nome }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Windows x64
+            runner: windows-latest
+            so: windows
+            exe: dist/SSD-Reservatorios/SSD-Reservatorios.exe
+            asset: SSD-Reservatorios-Windows-x64.zip
+          - nome: Linux x64
+            runner: ubuntu-latest
+            so: linux
+            exe: dist/SSD-Reservatorios/SSD-Reservatorios
+            asset: SSD-Reservatorios-Linux-x64.tar.gz
+          - nome: macOS arm64
+            runner: macos-latest
+            so: macos
+            exe: dist/SSD-Reservatorios.app/Contents/MacOS/SSD-Reservatorios
+            asset: SSD-Reservatorios-macOS-arm64.zip
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: desktop/requirements-desktop.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Compilar interface em modo desktop
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build:desktop
+
+      - name: Instalar dependências Python (desktop)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r desktop/requirements-desktop.txt
+
+      - name: Gerar executável com PyInstaller
+        run: pyinstaller desktop/ssd_desktop.spec --noconfirm --clean
+
+      - name: Verificar executável gerado
+        run: python desktop/verificar_executavel.py "${{ matrix.exe }}"
+
+      - name: Empacotar artefato (Windows)
+        if: matrix.so == 'windows'
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          mkdir -p release-assets
+          python - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          root = Path("dist")
+          src = root / "SSD-Reservatorios"
+          out = Path("release-assets") / os.environ["ASSET"]
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for p in sorted(src.rglob("*")):
+                  if p.is_file():
+                      zf.write(p, p.relative_to(root).as_posix())
+          PY
+
+      - name: Empacotar artefato (Linux)
+        if: matrix.so == 'linux'
+        run: |
+          mkdir -p release-assets
+          tar -czf "release-assets/${{ matrix.asset }}" -C dist SSD-Reservatorios
+
+      - name: Empacotar artefato (macOS)
+        if: matrix.so == 'macos'
+        run: |
+          mkdir -p release-assets
+          ditto -c -k --sequesterRsrc --keepParent dist/SSD-Reservatorios.app "release-assets/${{ matrix.asset }}"
+
+      - name: Calcular SHA-256
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          python - <<'PY'
+          import hashlib, os
+          from pathlib import Path
+          p = Path("release-assets") / os.environ["ASSET"]
+          h = hashlib.sha256()
+          with p.open("rb") as f:
+              for chunk in iter(lambda: f.read(1048576), b""):
+                  h.update(chunk)
+          Path(f"{p}.sha256").write_text(f"{h.hexdigest()}  {p.name}\n", encoding="utf-8")
+          print(f"{h.hexdigest()}  {p.name} ({p.stat().st_size / 1048576:.2f} MB)")
+          PY
+
+      - name: Enviar artefato para o job de publicação
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.so }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar Release no GitHub
+    needs: construir
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar artefatos gerados
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: desktop-*
+          merge-multiple: true
+
+      - name: Montar SHA256SUMS.txt e publicar Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          cat release-assets/*.sha256 | sort > release-assets/SHA256SUMS.txt
+          rm -f release-assets/*.sha256
+
+          cat <<EOF > notas_release.md
+          ## Sistema de Suporte à Decisão para Operação de Reservatórios (${TAG})
+
+          Aplicativo desktop pronto para uso offline, sem precisar instalar Python ou Node.js. Inclui o motor de simulação com Numba, banco SQLite com os 155 reservatórios atualizados (curvas cota-área-volume do Portal Hidrológico do Ceará), otimizadores PSO e NSGA-II (Pareto), previsão k-NN calibrada e geração de relatório em PDF.
+
+          ### Como usar
+
+          - **Windows (64 bits)**: baixe \`SSD-Reservatorios-Windows-x64.zip\`, extraia a pasta inteira e abra \`SSD-Reservatorios/SSD-Reservatorios.exe\`. Se o Windows SmartScreen exibir alerta de aplicativo não assinado, clique em **Mais informações** e **Executar assim mesmo**.
+          - **macOS (Apple Silicon / arm64)**: baixe \`SSD-Reservatorios-macOS-arm64.zip\`, extraia e abra \`SSD-Reservatorios.app\`. Como o aplicativo não possui assinatura Apple Developer, na primeira abertura clique com o botão direito e escolha **Abrir** (ou autorize em Ajustes do Sistema > Privacidade e Segurança).
+          - **Linux (x86_64)**: baixe \`SSD-Reservatorios-Linux-x64.tar.gz\`, extraia com \`tar -xzf SSD-Reservatorios-Linux-x64.tar.gz\` e execute \`./SSD-Reservatorios/SSD-Reservatorios\`. A interface abre no navegador padrão (ou em janela nativa se WebKitGTK/Qt estiver instalado).
+
+          ### Verificação de integridade (SHA-256)
+
+          \`\`\`text
+          $(cat release-assets/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+            gh release edit "${TAG}" --title "SSD Reservatórios ${TAG}" --notes-file notas_release.md
+          else
+            gh release create "${TAG}" release-assets/* \
+              --title "SSD Reservatórios ${TAG}" \
+              --notes-file notas_release.md
+          fi

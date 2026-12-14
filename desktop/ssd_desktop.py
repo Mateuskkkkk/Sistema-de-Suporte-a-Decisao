@@ -7,6 +7,7 @@ pywebview. A janela usa o componente de navegador que já vem com o sistema
 carrega um navegador próprio. Sem pywebview, ou com a opção --navegador, a
 interface abre no navegador padrão.
 """
+import multiprocessing
 import os
 import socket
 import sys
@@ -90,12 +91,12 @@ def iniciar_servidor(app, porta, tempo_limite=30.0):
 def abrir_janela(url):
     try:
         import webview
-    except ImportError:
+        webview.settings["ALLOW_DOWNLOADS"] = True  # exportar Excel, PNG e configurações
+        webview.create_window(TITULO, url, width=1440, height=900, min_size=(1000, 650))
+        webview.start()
+        return True
+    except Exception:
         return False
-    webview.settings["ALLOW_DOWNLOADS"] = True  # exportar Excel, PNG e configurações
-    webview.create_window(TITULO, url, width=1440, height=900, min_size=(1000, 650))
-    webview.start()
-    return True
 
 
 def executar():
@@ -125,4 +126,5 @@ def executar():
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     executar()
