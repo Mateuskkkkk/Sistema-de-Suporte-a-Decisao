@@ -93,6 +93,54 @@ def normalizar_modo_simulacao(modo: str) -> str:
     return "individual"
 
 
+@njit(cache=CACHE_NUMBA)
+def _simular_individual_sem_regras_fast(
+    aflu_hm3, evap_m, vol_ini, demanda_hm3, cap_hm3, cav_vol, cav_area,
+    fonte_cap_hm3, fonte_modo_id
+):
+    """Caminho compilado para modo Individual sem regras de racionamento."""
+    n = len(aflu_hm3)
+    arm_ini = np.empty(n)
+    arm_fin = np.empty(n)
+    atend_hm3 = np.empty(n)
+    ret_acude_hm3 = np.empty(n)
+    fonte_hm3 = np.empty(n)
+    evap_hm3_arr = np.empty(n)
+    vert_hm3_arr = np.empty(n)
+    falha_arr = np.zeros(n, dtype=np.int8)
+
+    vol = vol_ini
+    for t in range(n):
+        arm_ini[t] = vol
+        alivio = 0.0
+        if fonte_cap_hm3 > 0.0 and fonte_modo_id == 2:
+            alivio = fonte_cap_hm3 if fonte_cap_hm3 < demanda_hm3 else demanda_hm3
+        dem_acude = demanda_hm3 - alivio
+        if dem_acude < 0.0:
+            dem_acude = 0.0
+        vol_fin, ret_acude, vert, evap = dinamica_mensal_fast(
+            vol, aflu_hm3[t], evap_m[t], dem_acude, 0.0, cap_hm3, cav_vol, cav_area
+        )
+        extra = 0.0
+        restante = fonte_cap_hm3 - alivio
+        if restante > 0.0 and ret_acude < dem_acude:
+            falta = dem_acude - ret_acude
+            extra = restante if restante < falta else falta
+        f_usada = alivio + extra
+        atend = ret_acude + f_usada
+        if round(atend, 6) < round(demanda_hm3, 6):
+            falha_arr[t] = 1
+        arm_fin[t] = vol_fin
+        atend_hm3[t] = atend
+        ret_acude_hm3[t] = ret_acude
+        fonte_hm3[t] = f_usada
+        evap_hm3_arr[t] = evap
+        vert_hm3_arr[t] = vert
+        vol = vol_fin
+
+    return arm_ini, arm_fin, atend_hm3, ret_acude_hm3, fonte_hm3, evap_hm3_arr, vert_hm3_arr, falha_arr
+
+
 # ---------------------------------------------------------------------------
 # Simulação
 # ---------------------------------------------------------------------------
@@ -151,6 +199,37 @@ def simular_sistema_n(
     afluencias_hm3 = [serie["vazoes_m3s"] * HM3_POR_M3S for serie in series]
     evaporacoes_m = [serie["evaporacao_mm"] / 1000.0 for serie in series]
 
+    # Caminho rápido em Numba para modo Individual quando nenhum reservatório tem regras de seca
+    if modo_id == "individual" and all(not p.get("regras_secas") for p in params):
+        fator_m3s = 1e6 / SEGUNDOS_MES_PADRAO
+        for i in range(n_res):
+            p = params[i]
+            saida = saidas[i]
+            dem_nom = float(p["demanda_nominal"])
+            fonte_cap = max(0.0, float(p.get("fonte_complementar", 0.0) or 0.0))
+            fonte_modo = str(p.get("fonte_complementar_modo", "falha") or "falha").lower()
+            modo_int = 2 if fonte_modo == "sempre" else 0
+            arm_ini, arm_fin, atend_hm3, ret_acude_hm3, fonte_hm3, evap_arr, vert_arr, falha_arr = (
+                _simular_individual_sem_regras_fast(
+                    afluencias_hm3[i], evaporacoes_m[i], float(p["vol_ini"]),
+                    dem_nom * HM3_POR_M3S, float(p["capacidade"]),
+                    p["cav_vol"], p["cav_area"], fonte_cap * HM3_POR_M3S, modo_int,
+                )
+            )
+            saida["armazenamento_inicial"] = arm_ini
+            saida["armazenamento_final"] = arm_fin
+            saida["demanda_solicitada"].fill(dem_nom)
+            saida["demanda_aplicada"].fill(dem_nom)
+            saida["demanda_atendida"] = atend_hm3 * fator_m3s
+            saida["retirada_total"] = ret_acude_hm3 * fator_m3s
+            saida["fonte_complementar"] = fonte_hm3 * fator_m3s
+            saida["evaporacao_hm3"] = evap_arr
+            saida["vertimento_hm3"] = vert_arr
+            saida["falha"] = np.where(falha_arr == 1, "Sim", "Não").astype(object)
+        return saidas
+
+    precisa_pos_natureza = modo_id in {"paralelo", "serie"}
+
     for t in range(n_meses):
         estado_sistema_fq = None
         if cenario_fq_ativo:
@@ -197,17 +276,20 @@ def simular_sistema_n(
             racionamentos.append(rac)
             nomes_faixas_atuais.append(nome_faixa)
 
-            vol_pos_natureza, _, _, _ = dinamica_mensal_fast(
-                float(vol_ini),
-                float(afluencias_hm3[i][t]),
-                float(evaporacoes_m[i][t]),
-                0.0,
-                0.0,
-                capacidade,
-                p["cav_vol"],
-                p["cav_area"],
-            )
-            prev_volumes_pos_natureza.append(vol_pos_natureza)
+            if precisa_pos_natureza:
+                vol_pos_natureza, _, _, _ = dinamica_mensal_fast(
+                    float(vol_ini),
+                    float(afluencias_hm3[i][t]),
+                    float(evaporacoes_m[i][t]),
+                    0.0,
+                    0.0,
+                    capacidade,
+                    p["cav_vol"],
+                    p["cav_area"],
+                )
+                prev_volumes_pos_natureza.append(vol_pos_natureza)
+            else:
+                prev_volumes_pos_natureza.append(0.0)
 
         demandas_finais = [0.0] * n_res
         transferencias_registradas = [0.0] * n_res

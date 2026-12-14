@@ -359,6 +359,10 @@ def crps_discreto(valores: np.ndarray, prob: np.ndarray, observado: float) -> fl
     """CRPS exato de uma distribuição discreta: E|X - y| - E|X - X'| / 2."""
     valores = np.asarray(valores, dtype=float)
     prob = np.asarray(prob, dtype=float)
+    ativos = prob > 0.0
+    if not np.all(ativos):
+        valores = valores[ativos]
+        prob = prob[ativos]
     termo1 = np.sum(prob * np.abs(valores - observado))
     termo2 = 0.5 * np.sum(prob[:, None] * prob[None, :] * np.abs(valores[:, None] - valores[None, :]))
     return float(termo1 - termo2)
@@ -427,29 +431,39 @@ def desempenho_loo(
         raise ValueError("A validação exige pelo menos 4 anos no histórico.")
     k_treino = None if k is None else min(int(k), n - 1)
     quadra = S_hist[:, list(indices_quadra_horizonte)].sum(axis=1)
-    pontos, crps, crps_clim = [], [], []
+    D_abs = np.abs(quadra[:, None] - quadra[None, :])
+    soma_linha = D_abs.sum(axis=1)
+    soma_total = float(soma_linha.sum())
+    m = n - 1
+    crps_clim_vec = (soma_linha / m) - 0.5 * (soma_total - 2.0 * soma_linha) / (m * m)
+
+    pontos, crps = [], []
+    todos_idx = np.arange(n)
     for i in range(n):
-        treino = np.arange(n) != i
-        q_treino = quadra[treino]
-        wp = pesos_preditores_correlacao(X_hist[treino], q_treino) if ponderar_preditores else None
+        idx_tr = todos_idx[todos_idx != i]
+        q_treino = quadra[idx_tr]
+        wp = pesos_preditores_correlacao(X_hist[idx_tr], q_treino) if ponderar_preditores else None
         res = probabilidades(
-            X_hist[treino], anos_hist[treino], X_hist[i],
+            X_hist[idx_tr], anos_hist[idx_tr], X_hist[i],
             k=k_treino, pesos=pesos, pesos_preditores=wp,
         )
-        prob = res["prob"]
-        clim = np.full(n - 1, 1.0 / (n - 1))
+        ordem_loc = res["ordem"]
+        w_k = res["pesos"]
+        idx_k_global = idx_tr[ordem_loc]
+        q_k = quadra[idx_k_global]
         pontos.append({
             "ano": int(anos_hist[i]),
             "observado": float(quadra[i]),
-            "previsto": float(np.sum(prob * q_treino)),
-            "mediana": mediana_ponderada(q_treino, prob),
+            "previsto": float(np.dot(w_k, q_k)),
+            "mediana": mediana_ponderada(q_k, w_k),
             "climatologia": float(q_treino.mean()),
         })
-        crps.append(crps_discreto(q_treino, prob, quadra[i]))
-        crps_clim.append(crps_discreto(q_treino, clim, quadra[i]))
+        t1 = float(np.dot(w_k, D_abs[i, idx_k_global]))
+        t2 = 0.5 * float(w_k @ D_abs[np.ix_(idx_k_global, idx_k_global)] @ w_k)
+        crps.append(t1 - t2)
     obs = [p["observado"] for p in pontos]
     prev = [p["previsto"] for p in pontos]
-    media_clim = float(np.mean(crps_clim))
+    media_clim = float(np.mean(crps_clim_vec))
     return {
         "metodo": "deixando um ano de fora",
         "n_anos": n,
@@ -472,6 +486,7 @@ def calibrar_hiperparametros(
     indices_quadra_horizonte: Sequence[int],
 ) -> dict:
     """Escolhe k, esquema de pesos e ponderação de preditores que maximizam o CRPSS em LOO-CV."""
+    anos_hist = np.asarray(anos_hist, dtype=int)
     n = len(anos_hist)
     if n < 6:
         base = desempenho_loo(X_hist, anos_hist, S_hist, indices_quadra_horizonte)
@@ -484,23 +499,65 @@ def calibrar_hiperparametros(
         }
     k_base = k_padrao(n - 1)
     candidatos_k = sorted({min(n - 1, max(3, kv)) for kv in (k_base, 15, 20, 25, 30, 35)})
+    k_max = candidatos_k[-1]
+
+    quadra = S_hist[:, list(indices_quadra_horizonte)].sum(axis=1)
+    D_abs = np.abs(quadra[:, None] - quadra[None, :])
+    soma_linha = D_abs.sum(axis=1)
+    soma_total = float(soma_linha.sum())
+    m = n - 1
+    media_clim = float(np.mean((soma_linha / m) - 0.5 * (soma_total - 2.0 * soma_linha) / (m * m)))
+
+    pesos_ls = {kv: pesos_lall_sharma(kv) for kv in candidatos_k}
+    pesos_unif = {kv: np.full(kv, 1.0 / kv, dtype=float) for kv in candidatos_k}
+
+    todos_idx = np.arange(n)
     melhor = None
     melhor_crpss = -math.inf
-    for k_cand in candidatos_k:
-        for esq in ("gaussiano", "uniforme", "lall_sharma"):
-            for pond in (True, False):
-                av = desempenho_loo(
-                    X_hist, anos_hist, S_hist, indices_quadra_horizonte,
-                    k=k_cand, pesos=esq, ponderar_preditores=pond,
-                )
-                crpss = av["crpss"]
+
+    for pond in (True, False):
+        # Pré-calcula os k_max vizinhos mais próximos uma única vez por dobra i
+        ordens_folds = []
+        dists_folds = []
+        for i in range(n):
+            idx_tr = todos_idx[todos_idx != i]
+            X_tr = X_hist[idx_tr]
+            Z, z, _, _ = padronizar(X_tr, X_hist[i])
+            if pond:
+                wp = pesos_preditores_correlacao(X_tr, quadra[idx_tr])
+                dist = np.sqrt(((Z - z) ** 2 * wp).sum(axis=1))
+            else:
+                dist = np.sqrt(((Z - z) ** 2).sum(axis=1))
+            ordem = np.lexsort((anos_hist[idx_tr], dist))[:k_max]
+            ordens_folds.append(idx_tr[ordem])
+            dists_folds.append(dist[ordem])
+
+        for k_cand in candidatos_k:
+            for esq in ("gaussiano", "uniforme", "lall_sharma"):
+                soma_crps = 0.0
+                for i in range(n):
+                    idx_k = ordens_folds[i][:k_cand]
+                    if esq == "lall_sharma":
+                        w = pesos_ls[k_cand]
+                    elif esq == "uniforme":
+                        w = pesos_unif[k_cand]
+                    else:
+                        w = pesos_gaussianos(dists_folds[i][:k_cand])
+                    t1 = float(np.dot(w, D_abs[i, idx_k]))
+                    t2 = 0.5 * float(w @ D_abs[np.ix_(idx_k, idx_k)] @ w)
+                    soma_crps += t1 - t2
+                crpss = float("nan") if media_clim == 0 else float(1.0 - (soma_crps / n) / media_clim)
                 if math.isfinite(crpss) and crpss > melhor_crpss:
                     melhor_crpss = crpss
-                    melhor = (k_cand, esq, pond, av)
+                    melhor = (k_cand, esq, pond)
+
     assert melhor is not None
-    k_sel, esq_sel, pond_sel, av_sel = melhor
-    quadra_all = S_hist[:, list(indices_quadra_horizonte)].sum(axis=1)
-    wp_final = pesos_preditores_correlacao(X_hist, quadra_all) if pond_sel else None
+    k_sel, esq_sel, pond_sel = melhor
+    av_sel = desempenho_loo(
+        X_hist, anos_hist, S_hist, indices_quadra_horizonte,
+        k=k_sel, pesos=esq_sel, ponderar_preditores=pond_sel,
+    )
+    wp_final = pesos_preditores_correlacao(X_hist, quadra) if pond_sel else None
     return {
         "k": int(k_sel),
         "pesos": esq_sel,

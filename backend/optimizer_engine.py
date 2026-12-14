@@ -1,14 +1,18 @@
 import os
+import sys
 import json
 import sqlite3
 import numpy as np
 import pandas as pd
 import pyswarms as ps
-from numba import njit
+from numba import njit, prange
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import List, Optional
+
+CACHE_NUMBA = not getattr(sys, "frozen", False)
+_CACHE_FISICOS = {"assinatura": None, "itens": {}}
 
 router = APIRouter(prefix="/api/otimizador", tags=["otimizador"])
 
@@ -161,80 +165,147 @@ def buscar_limites_bd(payload: LimitesPayload):
         return {"status": "erro", "mensagem": str(e)}
 
 def carregar_dados_fisicos(reservatorio, mes_ini, ano_ini, mes_fim, ano_fim):
-    meses_map = {"JAN":1, "FEV":2, "MAR":3, "ABR":4, "MAI":5, "JUN":6, "JUL":7, "AGO":8, "SET":9, "OUT":10, "NOV":11, "DEZ":12}
+    meses_map = {"JAN": 1, "FEV": 2, "MAR": 3, "ABR": 4, "MAI": 5, "JUN": 6,
+                 "JUL": 7, "AGO": 8, "SET": 9, "OUT": 10, "NOV": 11, "DEZ": 12}
     db_path = get_db_path()
-    conn = sqlite3.connect(db_path)
-    df_acudes = normalizar_colunas_db(pd.read_sql_query(
-        'SELECT * FROM acudes WHERE CORPO = ? OR CORPO LIKE ? OR CORPO = ? OR CORPO LIKE ? LIMIT 1',
-        conn,
-        params=(reservatorio, f"%{reservatorio}%", texto_para_legado(reservatorio), f"%{texto_para_legado(reservatorio)}%")
-    ))
-    if df_acudes.empty:
-        conn.close()
-        raise Exception(f"Açude '{reservatorio}' não encontrado na tabela 'acudes'.")
+    try:
+        st = os.stat(db_path)
+        assinatura = (os.path.abspath(db_path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        assinatura = None
+    if assinatura != _CACHE_FISICOS["assinatura"]:
+        _CACHE_FISICOS["assinatura"] = assinatura
+        _CACHE_FISICOS["itens"] = {}
 
-    acude_row = df_acudes.iloc[0]
-    cod_acude = acude_row['COD']
-    capac_m3 = acude_row['CAPAC (m³)']
-    est_evap = acude_row['Est. Evap.']
-    cap_hm3 = float(capac_m3) / 1e6
+    chave = str(reservatorio)
+    base = _CACHE_FISICOS["itens"].get(chave)
+    if base is None:
+        conn = sqlite3.connect(db_path)
+        try:
+            cur = conn.cursor()
+            legado = texto_para_legado(reservatorio)
+            row = cur.execute(
+                'SELECT CORPO, COD, "CAPAC (m³)", "Est. Evap." FROM acudes '
+                'WHERE CORPO = ? OR CORPO = ? LIMIT 1',
+                (reservatorio, legado),
+            ).fetchone()
+            if row is None:
+                row = cur.execute(
+                    'SELECT CORPO, COD, "CAPAC (m³)", "Est. Evap." FROM acudes '
+                    'WHERE CORPO LIKE ? OR CORPO LIKE ? LIMIT 1',
+                    (f"%{reservatorio}%", f"%{legado}%"),
+                ).fetchone()
+            if row is None:
+                raise Exception(f"Açude '{reservatorio}' não encontrado na tabela 'acudes'.")
 
-    df_cav = normalizar_colunas_db(pd.read_sql_query(
-        'SELECT * FROM cav WHERE COD = ? OR CAST(COD AS REAL) = ?',
-        conn,
-        params=(str(cod_acude), cod_acude)
-    ))
-    if df_cav.empty:
-        conn.close()
-        raise Exception(f"CAV não encontrada para o açude COD {cod_acude}.")
+            nome_exato, cod_acude, capac_m3, est_evap = row
+            cap_hm3 = float(capac_m3) / 1e6
 
-    df_cav = df_cav.sort_values('VOLUME (m³)')
-    cav_vol = df_cav['VOLUME (m³)'].astype(float).values / 1e6
-    cav_area = df_cav['AREA (km²)'].astype(float).values
-    
-    est_evap_str = str(int(float(est_evap))) if est_evap else ""
-    df_evap = pd.read_sql_query(
-        'SELECT JAN, FEV, MAR, ABR, MAI, JUN, JUL, AGO, "SET", OUT, NOV, DEZ '
-        'FROM evaporacao WHERE COD = ? OR COD = ? LIMIT 1',
-        conn,
-        params=(est_evap_str, str(est_evap)),
-    )
-    if df_evap.empty:
-        evap_mensal = np.ones(12) * 150.0
-    else:
-        evap_mensal = df_evap.iloc[0].fillna(0).astype(float).values
-        
-    df_vazoes = normalizar_colunas_db(pd.read_sql_query(
-        'SELECT * FROM vazoes WHERE nome_reservatorio LIKE ? OR nome_reservatorio LIKE ?',
-        conn,
-        params=(f"%{reservatorio}%", f"%{texto_para_legado(reservatorio)}%")
-    ))
-    conn.close()
+            linhas_cav = cur.execute(
+                'SELECT "VOLUME (m³)", "AREA (km²)" FROM cav WHERE COD = ?',
+                (str(cod_acude),),
+            ).fetchall()
+            if not linhas_cav:
+                linhas_cav = cur.execute(
+                    'SELECT "VOLUME (m³)", "AREA (km²)" FROM cav WHERE CAST(COD AS REAL) = ?',
+                    (cod_acude,),
+                ).fetchall()
+            if not linhas_cav:
+                raise Exception(f"CAV não encontrada para o açude COD {cod_acude}.")
+            linhas_cav.sort(key=lambda item: float(item[0]))
+            cav_vol = np.array([float(v) / 1e6 for v, _ in linhas_cav], dtype=float)
+            cav_area = np.array([float(a) for _, a in linhas_cav], dtype=float)
 
-    vazoes_filtradas = []
-    for _, row in df_vazoes.iterrows():
-        ano = int(row['Ano'])
-        mes_num = meses_map.get(str(row['Mês']).upper()[:3], 1)
-        data_atual = ano * 12 + mes_num
-        data_inicio = ano_ini * 12 + mes_ini
-        data_fim = ano_fim * 12 + mes_fim
-        if data_inicio <= data_atual <= data_fim:
-            vazoes_filtradas.append((ano, mes_num, float(row['Vazão (m³/s)'])))
+            est_evap_str = str(int(float(est_evap))) if est_evap else ""
+            row_evap = cur.execute(
+                'SELECT JAN, FEV, MAR, ABR, MAI, JUN, JUL, AGO, "SET", OUT, NOV, DEZ '
+                'FROM evaporacao WHERE COD = ? OR COD = ? LIMIT 1',
+                (est_evap_str, str(est_evap)),
+            ).fetchone()
+            if row_evap is None:
+                evap_mensal = np.ones(12, dtype=float) * 150.0
+            else:
+                evap_mensal = np.array([0.0 if v is None else float(v) for v in row_evap], dtype=float)
 
-    vazoes_filtradas.sort(key=lambda x: (x[0], x[1]))
-    aflu_serie = np.array([x[2] for x in vazoes_filtradas])
-    evap_serie = np.array([evap_mensal[x[1] - 1] for x in vazoes_filtradas])
-    
-    return aflu_serie, evap_serie, cap_hm3, cav_vol, cav_area
+            linhas_vazoes = cur.execute(
+                'SELECT Ano, "Mês", "Vazão (m³/s)" FROM vazoes WHERE nome_reservatorio = ?',
+                (nome_exato,),
+            ).fetchall()
+            if not linhas_vazoes:
+                linhas_vazoes = cur.execute(
+                    'SELECT Ano, "Mês", "Vazão (m³/s)" FROM vazoes WHERE nome_reservatorio LIKE ? OR nome_reservatorio LIKE ?',
+                    (f"%{reservatorio}%", f"%{legado}%"),
+                ).fetchall()
+        finally:
+            conn.close()
+
+        registros = []
+        for ano, mes, vaz in linhas_vazoes:
+            if ano is None or vaz is None:
+                continue
+            a = int(ano)
+            m = meses_map.get(str(mes).upper()[:3], 1)
+            registros.append((a * 12 + m, m, float(vaz)))
+        registros.sort(key=lambda t: t[0])
+        base = {
+            "datas_int": np.array([r[0] for r in registros], dtype=np.int32),
+            "meses_num": np.array([r[1] for r in registros], dtype=np.int16),
+            "vazoes": np.array([r[2] for r in registros], dtype=float),
+            "evap_mensal": evap_mensal,
+            "cap_hm3": cap_hm3,
+            "cav_vol": cav_vol,
+            "cav_area": cav_area,
+        }
+        _CACHE_FISICOS["itens"][chave] = base
+
+    data_inicio = int(ano_ini) * 12 + int(mes_ini)
+    data_fim = int(ano_fim) * 12 + int(mes_fim)
+    i0 = int(np.searchsorted(base["datas_int"], data_inicio, side="left"))
+    i1 = int(np.searchsorted(base["datas_int"], data_fim, side="right"))
+    aflu_serie = base["vazoes"][i0:i1].copy()
+    evap_serie = base["evap_mensal"][base["meses_num"][i0:i1] - 1].copy()
+    return aflu_serie, evap_serie, base["cap_hm3"], base["cav_vol"], base["cav_area"]
 
 
-@njit
+@njit(cache=CACHE_NUMBA)
 def interpola(x_vals, y_vals, x):
-    if x <= x_vals[0]: return y_vals[0]
-    if x >= x_vals[-1]: return y_vals[-1]
-    return np.interp(x, x_vals, y_vals)
+    n = len(x_vals)
+    if x <= x_vals[0]:
+        return y_vals[0]
+    if x >= x_vals[n - 1]:
+        return y_vals[n - 1]
+    lo = 0
+    hi = n - 1
+    while hi - lo > 1:
+        mid = (lo + hi) >> 1
+        if x_vals[mid] <= x:
+            lo = mid
+        else:
+            hi = mid
+    dx = x_vals[hi] - x_vals[lo]
+    if dx == 0.0:
+        return y_vals[lo]
+    return y_vals[lo] + (x - x_vals[lo]) * (y_vals[hi] - y_vals[lo]) / dx
 
-@njit
+
+@njit(cache=CACHE_NUMBA)
+def _indice_estado(nmetas, idx_mes, vol_perc, num_estados):
+    n_curvas = nmetas.shape[0]
+    est_hidr = 0
+    for k in range(n_curvas):
+        if nmetas[k, idx_mes] < vol_perc:
+            est_hidr += 1
+        else:
+            break
+    idx_alvo = (num_estados - 1) - est_hidr
+    if idx_alvo < 0:
+        idx_alvo = 0
+    if idx_alvo >= num_estados:
+        idx_alvo = num_estados - 1
+    return idx_alvo
+
+
+@njit(cache=CACHE_NUMBA)
 def dinamica_mensal_fast(vol_ini, aflu_hm3, evap_m, ret_hm3, vol_min, vol_max, cav_vol, cav_area):
     area_ini = interpola(cav_vol, cav_area, vol_ini)
     vol = vol_ini + aflu_hm3 - ret_hm3 - (evap_m * area_ini)
@@ -266,114 +337,91 @@ def dinamica_mensal_fast(vol_ini, aflu_hm3, evap_m, ret_hm3, vol_min, vol_max, c
 
     return vol, retirada_efetiva, vertimento, evap_hm3
 
-@njit
+@njit(cache=CACHE_NUMBA)
 def calculo_volume_meta_fast(niveis_metas, aflu_prob, evap_ano, dem_total_hm3, cap_hm3, cav_vol, cav_area, ninicio):
-    aflu_zero = np.zeros(12)
-    vmeta = np.zeros((len(niveis_metas), 12))
-    vol_util = cap_hm3 
-    
+    vmeta = np.empty((len(niveis_metas), 12))
+    vol_util = cap_hm3
+    v2_fim = np.empty(12)
+    v3_fim = np.empty(12)
+    vmeta_aux = np.empty(12)
+
     for vm in range(len(niveis_metas)):
         vol_ini = niveis_metas[vm] * vol_util
-        v2_fim = np.zeros(12)
         v = vol_ini
         for i in range(12):
-            v, _, _, _ = dinamica_mensal_fast(v, -aflu_zero[i], -evap_ano[i], -dem_total_hm3, 0.0, cap_hm3, cav_vol, cav_area)
+            v, _, _, _ = dinamica_mensal_fast(v, 0.0, -evap_ano[i], -dem_total_hm3, 0.0, cap_hm3, cav_vol, cav_area)
             v2_fim[i] = v
-        v2_rev = np.zeros(12)
-        for i in range(12): v2_rev[i] = v2_fim[11 - i]
-            
-        v3_fim = np.zeros(12)
+
         v = vol_ini
         for i in range(12):
             v, _, _, _ = dinamica_mensal_fast(v, aflu_prob[i], evap_ano[i], dem_total_hm3, 0.0, cap_hm3, cav_vol, cav_area)
             v3_fim[i] = v
-        v3_shifted = np.zeros(12)
-        v3_shifted[0] = vol_ini
-        for i in range(11): v3_shifted[i+1] = v3_fim[i]
-            
-        vmeta_aux = np.zeros(12)
+
         for i in range(12):
-            vmeta_aux[i] = min(v2_rev[i], v3_shifted[i]) / vol_util
-            
+            v3_s = vol_ini if i == 0 else v3_fim[i - 1]
+            v2_r = v2_fim[11 - i]
+            vmeta_aux[i] = (v2_r if v2_r < v3_s else v3_s) / vol_util
+
         if ninicio != 1:
             idx_split = 13 - ninicio
-            for i in range(13 - ninicio): vmeta[vm, (ninicio - 1) + i] = vmeta_aux[i]
-            for i in range(ninicio - 1): vmeta[vm, i] = vmeta_aux[idx_split + i]
+            for i in range(13 - ninicio):
+                vmeta[vm, (ninicio - 1) + i] = vmeta_aux[i]
+            for i in range(ninicio - 1):
+                vmeta[vm, i] = vmeta_aux[idx_split + i]
         else:
-            for i in range(12): vmeta[vm, i] = vmeta_aux[i]
+            for i in range(12):
+                vmeta[vm, i] = vmeta_aux[i]
     return vmeta
 
-@njit
+@njit(cache=CACHE_NUMBA)
 def engine_simulacao_temporal(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio):
     num_meses = len(aflu_hm3)
     num_estados = len(ret_vec_hm3)
     falhas = np.zeros(num_estados)
-    vol = cap_hm3 * 0.5 
-    
+    vol = cap_hm3 * 0.5
+    inv_cap = 1.0 / cap_hm3
+
     for i in range(num_meses):
         idx_mes = (mes_inicio - 1 + i) % 12
-        vol_perc = vol / cap_hm3
-        coluna_meta = np.empty(nmetas.shape[0])
-        for k in range(nmetas.shape[0]): coluna_meta[k] = nmetas[k, idx_mes]
-            
-        est_hidr = np.searchsorted(coluna_meta, vol_perc)
-        idx_alvo = (num_estados - 1) - est_hidr
-        if idx_alvo < 0: idx_alvo = 0
-        if idx_alvo >= num_estados: idx_alvo = num_estados - 1
-        
+        idx_alvo = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
         vol, ret_efetiva, _, _ = dinamica_mensal_fast(vol, aflu_hm3[i], evap_serie_m[i], ret_vec_hm3[idx_alvo], 0.0, cap_hm3, cav_vol, cav_area)
         for k in range(num_estados):
-            if ret_efetiva < ret_vec_hm3[k]: falhas[k] += 1
-                
+            if ret_efetiva < ret_vec_hm3[k]:
+                falhas[k] += 1
+
     garantias = np.empty(num_estados)
-    for k in range(num_estados): garantias[k] = 1.0 - (falhas[k] / num_meses)
+    for k in range(num_estados):
+        garantias[k] = 1.0 - (falhas[k] / num_meses)
     return garantias
 
-@njit
+@njit(cache=CACHE_NUMBA)
 def simular_serie_historica_fast(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio):
     num_meses = len(aflu_hm3)
     num_estados = len(ret_vec_hm3)
-    vol = cap_hm3 * 0.5 
-    historico_vol = np.zeros(num_meses) 
-    
+    vol = cap_hm3 * 0.5
+    inv_cap = 1.0 / cap_hm3
+    historico_vol = np.empty(num_meses)
+
     for i in range(num_meses):
         idx_mes = (mes_inicio - 1 + i) % 12
-        vol_perc = vol / cap_hm3
-        coluna_meta = np.empty(nmetas.shape[0])
-        for k in range(nmetas.shape[0]): coluna_meta[k] = nmetas[k, idx_mes]
-            
-        est_hidr = np.searchsorted(coluna_meta, vol_perc)
-        idx_alvo = (num_estados - 1) - est_hidr
-        if idx_alvo < 0: idx_alvo = 0
-        if idx_alvo >= num_estados: idx_alvo = num_estados - 1
-        
+        idx_alvo = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
         vol, _, _, _ = dinamica_mensal_fast(vol, aflu_hm3[i], evap_serie_m[i], ret_vec_hm3[idx_alvo], 0.0, cap_hm3, cav_vol, cav_area)
         historico_vol[i] = vol
     return historico_vol
 
 
-@njit
+@njit(cache=CACHE_NUMBA)
 def simular_serie_historica_detalhada_fast(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio):
     num_meses = len(aflu_hm3)
     num_estados = len(ret_vec_hm3)
     vol = cap_hm3 * 0.5
-    dados = np.zeros((num_meses, 8))
+    inv_cap = 1.0 / cap_hm3
+    dados = np.empty((num_meses, 8))
 
     for i in range(num_meses):
         idx_mes = (mes_inicio - 1 + i) % 12
         vol_ini = vol
-        vol_perc = vol / cap_hm3
-        coluna_meta = np.empty(nmetas.shape[0])
-        for k in range(nmetas.shape[0]):
-            coluna_meta[k] = nmetas[k, idx_mes]
-
-        est_hidr = np.searchsorted(coluna_meta, vol_perc)
-        idx_alvo = (num_estados - 1) - est_hidr
-        if idx_alvo < 0:
-            idx_alvo = 0
-        if idx_alvo >= num_estados:
-            idx_alvo = num_estados - 1
-
+        idx_alvo = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
         ret_solicitada = ret_vec_hm3[idx_alvo]
         vol, ret_efetiva, vertimento, evap_hm3 = dinamica_mensal_fast(vol, aflu_hm3[i], evap_serie_m[i], ret_solicitada, 0.0, cap_hm3, cav_vol, cav_area)
         dados[i, 0] = vol_ini
@@ -431,21 +479,60 @@ def calcular_erro_garantias(garantias, garantia_req):
     denominadores = np.maximum(np.abs(requeridas), 1e-9)
     return float(np.sum(((obtidas - requeridas) / denominadores) ** 2))
 
-def funcao_objetivo_pso(x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_hm3, cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio):
+@njit(parallel=True, cache=CACHE_NUMBA)
+def _avaliar_lote_pso(
+    x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_hm3,
+    cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio
+):
     n_particles = x_matrix.shape[0]
-    resultados = np.zeros(n_particles)
-    for i in range(n_particles):
-        niveis_metas = x_matrix[i] / 10.0
-        if not np.all(np.diff(niveis_metas) >= 0.02):
+    n_dim = x_matrix.shape[1]
+    n_est = len(garantia_req)
+    resultados = np.empty(n_particles)
+    for i in prange(n_particles):
+        niveis_metas = np.empty(n_dim)
+        for j in range(n_dim):
+            niveis_metas[j] = x_matrix[i, j] / 10.0
+        folga_ok = True
+        for j in range(n_dim - 1):
+            if niveis_metas[j + 1] - niveis_metas[j] < 0.02:
+                folga_ok = False
+                break
+        if not folga_ok:
             resultados[i] = 1e7
             continue
-        nmetas = calculo_volume_meta_fast(niveis_metas, aflu_prob, evap_ano, dem_total_hm3, cap_hm3, cav_vol, cav_area, ninicio)
-        if np.min(nmetas) <= 0.05:
+        nmetas = calculo_volume_meta_fast(
+            niveis_metas, aflu_prob, evap_ano, dem_total_hm3, cap_hm3, cav_vol, cav_area, ninicio
+        )
+        min_meta = nmetas[0, 0]
+        for r in range(nmetas.shape[0]):
+            for c in range(12):
+                if nmetas[r, c] < min_meta:
+                    min_meta = nmetas[r, c]
+        if min_meta <= 0.05:
             resultados[i] = 1e6
             continue
-        garantias = engine_simulacao_temporal(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio)
-        resultados[i] = calcular_erro_garantias(garantias, garantia_req)
+        garantias = engine_simulacao_temporal(
+            nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio
+        )
+        erro = 0.0
+        for k in range(n_est):
+            denom = abs(garantia_req[k])
+            if denom < 1e-9:
+                denom = 1e-9
+            d = (garantias[k] - garantia_req[k]) / denom
+            erro += d * d
+        resultados[i] = erro
     return resultados
+
+
+def funcao_objetivo_pso(x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_hm3, cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio):
+    return _avaliar_lote_pso(
+        np.ascontiguousarray(x_matrix, dtype=np.float64),
+        aflu_hm3, evap_serie_m, float(dem_total_hm3), ret_vec_hm3,
+        float(cap_hm3), cav_vol, cav_area,
+        np.asarray(garantia_req, dtype=np.float64),
+        aflu_prob, evap_ano, int(ninicio), int(mes_inicio),
+    )
 
 
 

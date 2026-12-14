@@ -20,12 +20,13 @@ outro. As curvas usam a mesma parametrização do PSO (um nível meta por estado
 restritivo, convertido em curvas mensais por ``calculo_volume_meta_fast``).
 """
 import json
+import sys
 from typing import List, Literal, Optional
 
 import numpy as np
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
-from numba import njit
+from numba import njit, prange
 from pydantic import BaseModel, Field
 from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.core.problem import Problem
@@ -34,6 +35,8 @@ from pymoo.operators.mutation.pm import PM
 from pymoo.termination import get_termination
 
 from optimizer_engine import (
+    CACHE_NUMBA,
+    _indice_estado,
     calculo_volume_meta_fast,
     carregar_dados_fisicos,
     dinamica_mensal_fast,
@@ -74,7 +77,7 @@ class ParetoPayload(BaseModel):
     seed: Optional[int] = 1
 
 
-@njit(cache=False)
+@njit(cache=CACHE_NUMBA)
 def avaliar_operacao(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio):
     """Simula a série com as curvas e devolve os indicadores dos dois objetivos.
 
@@ -85,6 +88,9 @@ def avaliar_operacao(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_v
     num_meses = len(aflu_hm3)
     num_estados = len(ret_vec_hm3)
     vol = cap_hm3 * 0.5
+    inv_cap = 1.0 / cap_hm3
+    ret_normal = ret_vec_hm3[0]
+    inv_ret_normal = 1.0 / ret_normal if ret_normal > 0.0 else 0.0
     falhas = 0
     entregue = 0.0
     deficit = 0.0
@@ -93,28 +99,70 @@ def avaliar_operacao(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_v
     deficit_quad = 0.0
     for i in range(num_meses):
         idx_mes = (mes_inicio - 1 + i) % 12
-        coluna = np.empty(nmetas.shape[0])
-        for k in range(nmetas.shape[0]):
-            coluna[k] = nmetas[k, idx_mes]
-        est = np.searchsorted(coluna, vol / cap_hm3)
-        idx = (num_estados - 1) - est
-        if idx < 0:
-            idx = 0
-        if idx >= num_estados:
-            idx = num_estados - 1
+        idx = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
         solicitada = ret_vec_hm3[idx]
-        if solicitada < ret_vec_hm3[0] - 1e-12:
+        if solicitada < ret_normal - 1e-12:
             racionamento += 1
         vol, efetiva, _, _ = dinamica_mensal_fast(vol, aflu_hm3[i], evap_serie_m[i], solicitada, 0.0, cap_hm3, cav_vol, cav_area)
         entregue += efetiva
-        if ret_vec_hm3[0] > 0:
-            deficit_quad += (max(0.0, ret_vec_hm3[0] - efetiva) / ret_vec_hm3[0]) ** 2
+        if ret_normal > 0.0:
+            dif = ret_normal - efetiva
+            if dif > 0.0:
+                rel = dif * inv_ret_normal
+                deficit_quad += rel * rel
         if efetiva + 1e-9 < solicitada:
             falhas += 1
             deficit += solicitada - efetiva
         if vol < vol_min:
             vol_min = vol
     return falhas, entregue, deficit, racionamento, vol_min, deficit_quad
+
+
+@njit(parallel=True, cache=CACHE_NUMBA)
+def _avaliar_populacao_pareto(
+    X, aflu_hm3, evap_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area,
+    aflu_prob, evap_ano, dem_total_hm3, ninicio, mes_inicio, largura_minima, modo_gradual
+):
+    n_pop = X.shape[0]
+    n_var = X.shape[1]
+    F = np.empty((n_pop, 2))
+    G = np.empty((n_pop, 3))
+    for i in prange(n_pop):
+        niveis = np.sort(X[i])
+        nmetas = calculo_volume_meta_fast(
+            niveis, aflu_prob, evap_ano, dem_total_hm3, cap_hm3, cav_vol, cav_area, ninicio
+        )
+        folga = 1.0
+        if n_var > 1:
+            folga = niveis[1] - niveis[0]
+            for j in range(1, n_var - 1):
+                df = niveis[j + 1] - niveis[j]
+                if df < folga:
+                    folga = df
+        min_meta = nmetas[0, 0]
+        for r in range(n_var):
+            for c in range(12):
+                if nmetas[r, c] < min_meta:
+                    min_meta = nmetas[r, c]
+        larg = 1.0
+        if n_var >= 2:
+            larg = 1e9
+            for c in range(12):
+                # ordena os poucos valores da coluna (2 ou 3 curvas)
+                col = np.sort(nmetas[:, c])
+                for r in range(n_var - 1):
+                    dc = col[r + 1] - col[r]
+                    if dc < larg:
+                        larg = dc
+        G[i, 0] = FOLGA_ENTRE_NIVEIS - folga
+        G[i, 1] = VOLUME_META_MIN - min_meta
+        G[i, 2] = largura_minima - larg
+        falhas, entregue, _, _, _, deficit_quad = avaliar_operacao(
+            nmetas, aflu_hm3, evap_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, mes_inicio
+        )
+        F[i, 0] = falhas
+        F[i, 1] = deficit_quad if modo_gradual else -entregue
+    return F, G
 
 
 def largura_minima_curvas(nmetas):
@@ -146,19 +194,13 @@ class ProblemaNiveisMeta(Problem):
 
     def _evaluate(self, X, out, *args, **kwargs):
         d = self.d
-        F = np.zeros((len(X), 2))
-        G = np.zeros((len(X), 3))
-        for i, x in enumerate(X):
-            niveis, nmetas = self.curvas(x)
-            folga = np.min(np.diff(niveis)) if len(niveis) > 1 else 1.0
-            G[i, 0] = FOLGA_ENTRE_NIVEIS - folga
-            G[i, 1] = VOLUME_META_MIN - float(np.min(nmetas))
-            G[i, 2] = d["largura_minima"] - largura_minima_curvas(nmetas)
-            falhas, entregue, _, _, _, deficit_quad = avaliar_operacao(
-                nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"],
-                d["mes_inicio"])
-            F[i, 0] = falhas
-            F[i, 1] = objetivo_entrega(d, entregue, deficit_quad)
+        F, G = _avaliar_populacao_pareto(
+            np.ascontiguousarray(X, dtype=np.float64),
+            d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"],
+            d["cav_vol"], d["cav_area"], d["aflu_prob"], d["evap_ano"],
+            d["dem_total_hm3"], d["ninicio"], d["mes_inicio"],
+            d["largura_minima"], d["criterio_entrega"] == "gradual",
+        )
         out["F"] = F
         out["G"] = G
 

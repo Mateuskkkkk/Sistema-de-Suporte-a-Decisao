@@ -246,8 +246,29 @@ def float_seguro(valor, padrao=0.0):
     return numero if np.isfinite(numero) else float(padrao)
 
 
+_CACHE_DB = {"assinatura": None, "vazoes": {}, "cav": {}, "evap": {}, "plano": {}, "nomes": {}}
+
+
+def _assinatura_db():
+    try:
+        st = os.stat(DB_PATH)
+        return (os.path.abspath(DB_PATH), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _obter_cache_db():
+    sig = _assinatura_db()
+    if sig != _CACHE_DB["assinatura"]:
+        _CACHE_DB.update({"assinatura": sig, "vazoes": {}, "cav": {}, "evap": {}, "plano": {}, "nomes": {}})
+    return _CACHE_DB
+
+
 def ler_vazoes_brutas(conexao, nome: str) -> Dict[Tuple[int, int], float]:
     """Vazões médias mensais (m³/s) de um reservatório, indexadas por (ano, mês)."""
+    cache = _obter_cache_db()["vazoes"]
+    if nome in cache:
+        return cache[nome]
     linhas = conexao.execute(
         'SELECT Ano, "Mês", "Vazão (m³/s)" FROM vazoes WHERE nome_reservatorio = ?',
         (nome,),
@@ -258,18 +279,24 @@ def ler_vazoes_brutas(conexao, nome: str) -> Dict[Tuple[int, int], float]:
         if mes_num is None or ano is None or vazao is None:
             continue
         vazoes[(int(float_seguro(ano)), mes_num)] = float_seguro(vazao)
+    cache[nome] = vazoes
     return vazoes
 
 
 def resolver_nome_reservatorio(conexao, nome: str) -> str:
     """Nome exato na tabela de vazões; aceita busca parcial apenas se ela for inequívoca."""
     nome = corrigir_mojibake(str(nome)).strip()
+    cache = _obter_cache_db()["nomes"]
+    if nome in cache:
+        return cache[nome]
     if conexao.execute("SELECT 1 FROM vazoes WHERE nome_reservatorio = ? LIMIT 1", (nome,)).fetchone():
+        cache[nome] = nome
         return nome
     candidatos = [r[0] for r in conexao.execute(
         "SELECT DISTINCT nome_reservatorio FROM vazoes WHERE nome_reservatorio LIKE ?", (f"%{nome}%",)
     )]
     if len(candidatos) == 1:
+        cache[nome] = candidatos[0]
         return candidatos[0]
     if not candidatos:
         raise HTTPException(status_code=404, detail=f"Vazões não encontradas para {nome}.")
@@ -280,6 +307,9 @@ def ler_evaporacao_mensal(conexao, est_evap) -> np.ndarray:
     codigo = str(est_evap).strip()
     if codigo.endswith(".0"):
         codigo = codigo[:-2]
+    cache = _obter_cache_db()["evap"]
+    if codigo in cache:
+        return cache[codigo]
     linha = conexao.execute(
         'SELECT JAN, FEV, MAR, ABR, MAI, JUN, JUL, AGO, "SET", OUT, NOV, DEZ FROM evaporacao WHERE COD = ? LIMIT 1',
         (codigo,),
@@ -287,29 +317,43 @@ def ler_evaporacao_mensal(conexao, est_evap) -> np.ndarray:
     evap = np.zeros(12, dtype=float)
     if linha is not None:
         evap[:] = [float_seguro(v) for v in linha]
+    cache[codigo] = evap
     return evap
 
 
 def ler_cav(conexao, cod, capacidade_hm3):
+    chave = (str(cod), float(capacidade_hm3))
+    cache = _obter_cache_db()["cav"]
+    if chave in cache:
+        return cache[chave]
     linhas = conexao.execute(
         'SELECT "VOLUME (m³)", "AREA (km²)" FROM cav WHERE COD = ?', (str(cod),)
     ).fetchall()
     if len(linhas) < 2:
-        return (
+        res = (
             np.array([0.0, max(float(capacidade_hm3), 0.01)], dtype=float),
             np.array([0.0, 0.0], dtype=float),
         )
-    return (
-        np.fromiter((float_seguro(v) / 1e6 for v, _ in linhas), dtype=float),
-        np.fromiter((float_seguro(a) for _, a in linhas), dtype=float),
-    )
+    else:
+        res = (
+            np.fromiter((float_seguro(v) / 1e6 for v, _ in linhas), dtype=float),
+            np.fromiter((float_seguro(a) for _, a in linhas), dtype=float),
+        )
+    cache[chave] = res
+    return res
 
 
 def ler_plano_secas(conexao, cod):
+    chave = str(cod)
+    cache = _obter_cache_db()["plano"]
+    if chave in cache:
+        return cache[chave]
     colunas = ", ".join(f'"{m}"' for m in MESES)
-    return conexao.execute(
-        f'SELECT Faixa, "Racionamento (%)", {colunas} FROM plano_secas WHERE COD = ?', (str(cod),)
+    res = conexao.execute(
+        f'SELECT Faixa, "Racionamento (%)", {colunas} FROM plano_secas WHERE COD = ?', (chave,)
     ).fetchall()
+    cache[chave] = res
+    return res
 
 
 # ---------------------------------------------------------------------------

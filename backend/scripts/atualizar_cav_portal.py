@@ -198,6 +198,10 @@ def atualizar_banco(caminho_db: Path, seco: bool = False, so_cav: bool = False, 
                         'UPDATE acudes SET "CAPAC (m³)" = ?, CSANGR = ? WHERE COD = ?',
                         alteracoes_acudes,
                     )
+                con.execute("CREATE INDEX IF NOT EXISTS idx_vazoes_nome ON vazoes(nome_reservatorio)")
+                con.execute("CREATE INDEX IF NOT EXISTS idx_cav_cod ON cav(COD)")
+                con.execute("CREATE INDEX IF NOT EXISTS idx_plano_secas_cod ON plano_secas(COD)")
+                con.execute("CREATE INDEX IF NOT EXISTS idx_acudes_cod ON acudes(COD)")
                 con.execute(
                     """
                     CREATE TABLE IF NOT EXISTS cav_fonte (
