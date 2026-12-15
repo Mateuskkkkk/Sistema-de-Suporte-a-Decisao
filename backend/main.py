@@ -189,6 +189,8 @@ class SimulacaoRequest(BaseModel):
     seca_ano_final: Optional[int] = None
     semente: int = 1
     divisao_parcial_paralelo: bool = False
+    usar_vazao_incremental: bool = False
+    propagar_vertimento_serie: bool = False
 
     @model_validator(mode="after")
     def validar(self):
@@ -248,7 +250,16 @@ def float_seguro(valor, padrao=0.0):
     return numero if np.isfinite(numero) else float(padrao)
 
 
-_CACHE_DB = {"assinatura": None, "vazoes": {}, "cav": {}, "evap": {}, "plano": {}, "nomes": {}}
+_CACHE_DB = {
+    "assinatura": None,
+    "vazoes": {},
+    "vazoes_inc": {},
+    "tem_vazoes_inc": None,
+    "cav": {},
+    "evap": {},
+    "plano": {},
+    "nomes": {},
+}
 
 
 def _assinatura_db():
@@ -262,19 +273,46 @@ def _assinatura_db():
 def _obter_cache_db():
     sig = _assinatura_db()
     if sig != _CACHE_DB["assinatura"]:
-        _CACHE_DB.update({"assinatura": sig, "vazoes": {}, "cav": {}, "evap": {}, "plano": {}, "nomes": {}})
+        _CACHE_DB.update({
+            "assinatura": sig,
+            "vazoes": {},
+            "vazoes_inc": {},
+            "tem_vazoes_inc": None,
+            "cav": {},
+            "evap": {},
+            "plano": {},
+            "nomes": {},
+        })
     return _CACHE_DB
 
 
-def ler_vazoes_brutas(conexao, nome: str) -> Dict[Tuple[int, int], float]:
+def ler_vazoes_brutas(conexao, nome: str, incremental: bool = False) -> Dict[Tuple[int, int], float]:
     """Vazões médias mensais (m³/s) de um reservatório, indexadas por (ano, mês)."""
-    cache = _obter_cache_db()["vazoes"]
-    if nome in cache:
-        return cache[nome]
-    linhas = conexao.execute(
-        'SELECT Ano, "Mês", "Vazão (m³/s)" FROM vazoes WHERE nome_reservatorio = ?',
-        (nome,),
-    ).fetchall()
+    cache_db = _obter_cache_db()
+    if incremental:
+        cache = cache_db["vazoes_inc"]
+        if nome in cache:
+            return cache[nome]
+        if cache_db["tem_vazoes_inc"] is None:
+            cache_db["tem_vazoes_inc"] = bool(
+                conexao.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='vazoes_incrementais'"
+                ).fetchone()
+            )
+        if not cache_db["tem_vazoes_inc"]:
+            return {}
+        linhas = conexao.execute(
+            'SELECT Ano, "Mês", "Vazão (m³/s)" FROM vazoes_incrementais WHERE nome_reservatorio = ?',
+            (nome,),
+        ).fetchall()
+    else:
+        cache = cache_db["vazoes"]
+        if nome in cache:
+            return cache[nome]
+        linhas = conexao.execute(
+            'SELECT Ano, "Mês", "Vazão (m³/s)" FROM vazoes WHERE nome_reservatorio = ?',
+            (nome,),
+        ).fetchall()
     vazoes = {}
     for ano, mes, vazao in linhas:
         mes_num = ORDEM_MESES.get(str(mes).upper()[:3])
@@ -652,14 +690,26 @@ def _cav_personalizada(lista: List[dict], capacidade_hm3: float):
 def montar_series(req: SimulacaoRequest, conexao):
     nomes = []
     vazoes_por_res = []
+    fontes_vazao = []
     for r in req.reservatorios:
         if r.serie_personalizada:
             nomes.append(str(r.nome).strip())
             vazoes_por_res.append(_vazoes_personalizadas(r.serie_personalizada))
+            fontes_vazao.append("personalizada")
         else:
             nome = resolver_nome_reservatorio(conexao, r.nome)
             nomes.append(nome)
-            vazoes_por_res.append(ler_vazoes_brutas(conexao, nome))
+            if req.usar_vazao_incremental:
+                vaz_inc = ler_vazoes_brutas(conexao, nome, incremental=True)
+                if vaz_inc:
+                    vazoes_por_res.append(vaz_inc)
+                    fontes_vazao.append("incremental")
+                else:
+                    vazoes_por_res.append(ler_vazoes_brutas(conexao, nome, incremental=False))
+                    fontes_vazao.append("total")
+            else:
+                vazoes_por_res.append(ler_vazoes_brutas(conexao, nome, incremental=False))
+                fontes_vazao.append("total")
     p_ini = int(req.ano_inicial) * 12 + ORDEM_MESES[req.mes_inicial]
     p_fim = int(req.ano_final) * 12 + ORDEM_MESES[req.mes_final]
 
@@ -667,14 +717,23 @@ def montar_series(req: SimulacaoRequest, conexao):
     if req.cenario_hidrologico == "fator_personalizado":
         fator = float(req.fator_afluencia_percent) / 100.0
 
-    periodo_ref = sorted(k for k in vazoes_por_res[0] if p_ini <= k[0] * 12 + k[1] <= p_fim)
+    if req.usar_vazao_incremental and len(vazoes_por_res) > 1:
+        chaves_comuns = set(vazoes_por_res[0].keys())
+        for vz in vazoes_por_res[1:]:
+            chaves_comuns &= set(vz.keys())
+        periodo_ref = sorted(k for k in chaves_comuns if p_ini <= k[0] * 12 + k[1] <= p_fim)
+    else:
+        periodo_ref = sorted(k for k in vazoes_por_res[0] if p_ini <= k[0] * 12 + k[1] <= p_fim)
     if not periodo_ref:
         raise HTTPException(status_code=404, detail=f"Não há vazões no período selecionado para {nomes[0]}.")
     mapa = mapear_fonte_vazoes(req, periodo_ref, vazoes_por_res)
 
     series = []
-    for reservatorio, nome, vazoes in zip(req.reservatorios, nomes, vazoes_por_res):
-        periodo = sorted(k for k in vazoes if p_ini <= k[0] * 12 + k[1] <= p_fim)
+    for reservatorio, nome, vazoes, fonte_vazao in zip(req.reservatorios, nomes, vazoes_por_res, fontes_vazao):
+        if req.usar_vazao_incremental and len(vazoes_por_res) > 1:
+            periodo = periodo_ref
+        else:
+            periodo = sorted(k for k in vazoes if p_ini <= k[0] * 12 + k[1] <= p_fim)
         if not periodo:
             raise HTTPException(status_code=404, detail=f"Não há vazões no período selecionado para {nome}.")
         valores, anos_fonte = [], []
@@ -698,6 +757,7 @@ def montar_series(req: SimulacaoRequest, conexao):
             "vazoes_m3s": np.array(valores, dtype=float),
             "evaporacao_mm": evap_mensal[meses_num - 1],
             "anos_fonte": anos_fonte if mapa else None,
+            "fonte_vazao": fonte_vazao,
         })
     return series
 
@@ -753,6 +813,8 @@ def montar_registros_simulador(serie, saida, modo_id):
             registro["Responsável Demanda Conjunta"] = "Sim" if saida["responsavel_conjunta"][i] else "Não"
         if np.any(saida["fonte_complementar"] > 1e-12):
             registro["Fonte Complementar (m³/s)"] = float(saida["fonte_complementar"][i])
+        if np.any(saida["vertimento_recebido_hm3"] > 1e-12):
+            registro["Vertimento Recebido (hm³)"] = float(saida["vertimento_recebido_hm3"][i])
         if serie.get("anos_fonte"):
             registro["Ano de Origem da Vazão"] = int(serie["anos_fonte"][i])
         registros.append(registro)
@@ -799,6 +861,7 @@ def processar_simulacao_api(req: SimulacaoRequest):
             series, params, req.modo, req.vazao_conjunta, req.atendimento_transferencia,
             cenario_hidrossistema_ativo,
             divisao_parcial_paralelo=req.divisao_parcial_paralelo,
+            propagar_vertimento_serie=req.propagar_vertimento_serie,
         )
     except ValueError as erro:
         raise HTTPException(status_code=400, detail=str(erro))
@@ -812,11 +875,19 @@ def processar_simulacao_api(req: SimulacaoRequest):
         }
         for i in range(len(series))
     ]
+    acudes_sem_incremental = [
+        series[i]["nome_reservatorio"]
+        for i in range(len(series))
+        if req.usar_vazao_incremental and series[i].get("fonte_vazao") == "total"
+    ]
     return {
         "status": "sucesso",
         "resultados": resultados,
         "indicadores_sistema": indicadores_sistema(saidas, req.modo),
         "cenario_hidrossistema": cenario_hidrossistema_ativo,
+        "usar_vazao_incremental": req.usar_vazao_incremental,
+        "propagar_vertimento_serie": bool(req.propagar_vertimento_serie and modo_id == "serie"),
+        "acudes_sem_incremental": acudes_sem_incremental,
         "cenario_hidrologico": {
             "id": req.cenario_hidrologico,
             "nome": CENARIOS_HIDROLOGICOS[req.cenario_hidrologico],

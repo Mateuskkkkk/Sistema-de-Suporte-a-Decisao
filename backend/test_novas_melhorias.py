@@ -181,6 +181,28 @@ class UploadPersonalizadoERelatorioTests(unittest.TestCase):
         self.assertEqual(dados["capacidade_sugerida_hm3"], 12.0)
         self.assertEqual(len(dados["evaporacao_mm"]), 12)
 
+    def test_csv_matriz_ano_por_meses_com_celulas_vazias(self):
+        csv_txt = (
+            ";JAN;FEV;MAR;ABR;MAI;JUN;JUL;AGO;SET;OUT;NOV;DEZ\n"
+            "1910;;;;;;;;;;2,94602E-05;2,09761E-05;0,000268471\n"
+            "1911;0,000196636;0,000148871;0,004243931;0,009373335;0,020490013;"
+            "0,034510912;0,005218713;0,007248742;0,00161419;0,000126691;0,000294344;0,000620479\n"
+        )
+        b64 = base64.b64encode(csv_txt.encode("utf-8")).decode("ascii")
+        r = self.client.post("/api/reservatorio-personalizado/analisar", json={
+            "nome_arquivo": "vazoes_incrementais.csv",
+            "conteudo_base64": b64,
+        })
+        self.assertEqual(r.status_code, 200, r.text)
+        dados = r.json()
+        self.assertEqual(dados["ano_inicial"], 1910)
+        self.assertEqual(dados["mes_inicial"], "OUT")
+        self.assertEqual(dados["ano_final"], 1911)
+        self.assertEqual(dados["mes_final"], "DEZ")
+        self.assertEqual(dados["total_meses"], 15)
+        self.assertAlmostEqual(dados["serie"][0]["vazao_m3s"], 2.94602e-5, places=10)
+        self.assertAlmostEqual(dados["serie"][-1]["vazao_m3s"], 0.000620479, places=9)
+
 
 class CalibracaoKnnTests(unittest.TestCase):
     @classmethod
@@ -203,6 +225,102 @@ class CalibracaoKnnTests(unittest.TestCase):
         self.assertTrue(d_cal["calibracao"]["ativa"])
         self.assertGreater(d_cal["desempenho"]["crpss"], d_base["desempenho"]["crpss"])
         self.assertGreater(d_cal["desempenho"]["crpss"], 0.05)
+
+
+class VazoesIncrementaisEPropagacaoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(main.app)
+
+    def test_tabela_vazoes_incrementais_populada(self):
+        con = main.get_db_connection()
+        try:
+            qtd_acudes = con.execute("SELECT COUNT(DISTINCT nome_reservatorio) FROM vazoes_incrementais").fetchone()[0]
+            min_ano, max_ano, total = con.execute(
+                'SELECT MIN("Ano"), MAX("Ano"), COUNT(*) FROM vazoes_incrementais'
+            ).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(qtd_acudes, 152)
+        self.assertEqual(min_ano, 1910)
+        self.assertEqual(max_ano, 2017)
+        self.assertGreater(total, 190000)
+
+    def test_incremental_e_propagacao_vertimento_em_serie(self):
+        con = main.get_db_connection()
+        try:
+            rows = con.execute('SELECT CORPO, COD, "CAPAC (m³)", "Est. Evap." FROM acudes WHERE CORPO IN (?, ?)', ("Quixeramobim", "Fogareiro")).fetchall()
+        finally:
+            con.close()
+        acudes = {r[0]: {"CORPO": r[0], "COD": r[1], "CAPAC (m³)": r[2], "Est. Evap.": r[3]} for r in rows}
+        q = acudes["Quixeramobim"]
+        f = acudes["Fogareiro"]
+        base_payload = {
+            "reservatorios": [
+                {
+                    "nome": q["CORPO"],
+                    "cod": str(q["COD"]),
+                    "capacidade": q["CAPAC (m³)"] / 1e6,
+                    "est_evap": str(q["Est. Evap."]),
+                    "vol_inicial": (q["CAPAC (m³)"] / 1e6) * 0.5,
+                    "demanda": 0.342,
+                    "gatilho": 30.0,
+                },
+                {
+                    "nome": f["CORPO"],
+                    "cod": str(f["COD"]),
+                    "capacidade": f["CAPAC (m³)"] / 1e6,
+                    "est_evap": str(f["Est. Evap."]),
+                    "vol_inicial": (f["CAPAC (m³)"] / 1e6) * 0.5,
+                    "demanda": 0.272,
+                    "gatilho": 0.0,
+                },
+            ],
+            "modo": "Série",
+            "vazao_conjunta": 0.5,
+            "atendimento_transferencia": 100.0,
+            "mes_inicial": "JAN",
+            "ano_inicial": 1911,
+            "mes_final": "DEZ",
+            "ano_final": 2017,
+            "cenario_hidrologico": "historico",
+            "usar_niveis_meta": False,
+        }
+
+        r_total = self.client.post("/api/simular", json=base_payload)
+        r_inc = self.client.post("/api/simular", json={**base_payload, "usar_vazao_incremental": True})
+        r_prop = self.client.post("/api/simular", json={
+            **base_payload,
+            "usar_vazao_incremental": True,
+            "propagar_vertimento_serie": True,
+        })
+        self.assertEqual(r_total.status_code, 200, r_total.text)
+        self.assertEqual(r_inc.status_code, 200, r_inc.text)
+        self.assertEqual(r_prop.status_code, 200, r_prop.text)
+
+        d_total = r_total.json()
+        d_inc = r_inc.json()
+        d_prop = r_prop.json()
+
+        self.assertFalse(d_total["usar_vazao_incremental"])
+        self.assertTrue(d_inc["usar_vazao_incremental"])
+        self.assertTrue(d_prop["propagar_vertimento_serie"])
+        self.assertEqual(d_inc["acudes_sem_incremental"], [])
+
+        # Vazão incremental de Quixeramobim deve ser menor que a vazão total
+        media_total = sum(x["Vazão (m³/s)"] for x in d_total["resultados"][0]["dados"]) / len(d_total["resultados"][0]["dados"])
+        media_inc = sum(x["Vazão (m³/s)"] for x in d_inc["resultados"][0]["dados"]) / len(d_inc["resultados"][0]["dados"])
+        self.assertLess(media_inc, media_total * 0.5)
+
+        # Propagação de vertimento deve entregar água de Fogareiro para Quixeramobim
+        vert_rec_total = sum(x.get("Vertimento Recebido (hm³)", 0.0) for x in d_prop["resultados"][0]["dados"])
+        vert_env_fog = sum(x["Vertimento (hm³)"] for x in d_prop["resultados"][1]["dados"])
+        self.assertGreater(vert_rec_total, 0.0)
+        self.assertAlmostEqual(vert_rec_total, vert_env_fog, places=4)
+        self.assertLessEqual(
+            d_prop["resultados"][0]["indicadores"]["meses_falha"],
+            d_inc["resultados"][0]["indicadores"]["meses_falha"],
+        )
 
 
 if __name__ == "__main__":

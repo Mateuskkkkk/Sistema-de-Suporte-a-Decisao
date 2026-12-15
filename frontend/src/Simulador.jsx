@@ -2048,6 +2048,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
   const [vazaoConj,setVazaoConj]=useState(0)
   const [atendimentoTransferencia,setAtendimentoTransferencia]=useState(100)
   const [divisaoParcialParalelo,setDivisaoParcialParalelo]=useState(false)
+  const [usarVazaoIncremental,setUsarVazaoIncremental]=useState(false)
+  const [propagarVertimentoSerie,setPropagarVertimentoSerie]=useState(false)
   const [cenarioHidrologico,setCenarioHidrologico]=useState('historico')
   const [fatorAfluencia,setFatorAfluencia]=useState(100)
   const [secaAnoIni,setSecaAnoIni]=useState(2012)
@@ -2207,6 +2209,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       modo:String(modo),vazao_conjunta:modo==='Individual'?0:lpsToM3s(vazaoConj),
       atendimento_transferencia:modo==='Série'?Math.max(0,Math.min(100,parseFloat(atendimentoTransferencia)||0)):100,
       divisao_parcial_paralelo:modo==='Paralelo'?Boolean(divisaoParcialParalelo):false,
+      usar_vazao_incremental:modo!=='Individual'?Boolean(usarVazaoIncremental):false,
+      propagar_vertimento_serie:modo==='Série'?Boolean(propagarVertimentoSerie):false,
       cenario_hidrologico:String(cenarioHidrologico),
       fator_afluencia_percent:parseFloat(fatorAfluencia)||0,
       seca_ano_inicial:cenarioHidrologico==='seca_repetida'?parseInt(secaAnoIni):null,
@@ -2223,6 +2227,7 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
     const config = {
       tipo: TIPO_ARQUIVO_CONFIG, versao: 1, salvo_em: new Date().toISOString(),
       items, modo, modoLocked, presetSel, cenarioHidrossistema, vazaoConj, atendimentoTransferencia, divisaoParcialParalelo,
+      usarVazaoIncremental, propagarVertimentoSerie,
       cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim, semente, mesIni, anoIni, mesFim, anoFim,
       ...(obterExtrasConfig ? obterExtrasConfig() : {}),
     }
@@ -2246,6 +2251,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       setPresetSel(c.presetSel || ''); setCenarioHidrossistema(c.cenarioHidrossistema || null)
       setVazaoConj(c.vazaoConj ?? 0); setAtendimentoTransferencia(c.atendimentoTransferencia ?? 100)
       setDivisaoParcialParalelo(Boolean(c.divisaoParcialParalelo))
+      setUsarVazaoIncremental(Boolean(c.usarVazaoIncremental))
+      setPropagarVertimentoSerie(Boolean(c.propagarVertimentoSerie))
       setCenarioHidrologico(c.cenarioHidrologico || 'historico'); setFatorAfluencia(c.fatorAfluencia ?? 100)
       setSecaAnoIni(c.secaAnoIni ?? 2012); setSecaAnoFim(c.secaAnoFim ?? 2017); setSemente(c.semente ?? 1)
       setMesIni(c.mesIni || 'JAN'); setAnoIni(c.anoIni ?? 1911); setMesFim(c.mesFim || 'DEZ'); setAnoFim(c.anoFim ?? 2017)
@@ -2376,6 +2383,10 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
           {modo==='Série'&&<div style={{marginTop:7}}>
             <div style={rotuloCampo}>Atendimento da Transferência (%)</div>
             <FC type="number" min="0" max="100" step="1" aria-label="Atendimento da transferência (%)" value={atendimentoTransferencia} onChange={e=>setAtendimentoTransferencia(Math.max(0,Math.min(100,parseFloat(e.target.value)||0)))}/>
+            <label style={{display:'flex',alignItems:'flex-start',gap:7,marginTop:8,fontSize:11,color:'var(--text-mid)',cursor:'pointer',lineHeight:1.35}}>
+              <input type="checkbox" checked={propagarVertimentoSerie} onChange={e=>setPropagarVertimentoSerie(e.target.checked)} style={{marginTop:2}}/>
+              <span>Propagar vertimento de montante para jusante</span>
+            </label>
           </div>}
           {modo==='Paralelo'&&<label style={{display:'flex',alignItems:'flex-start',gap:7,marginTop:8,fontSize:11,color:'var(--text-mid)',cursor:'pointer',lineHeight:1.35}}>
             <input type="checkbox" checked={divisaoParcialParalelo} onChange={e=>setDivisaoParcialParalelo(e.target.checked)} style={{marginTop:2}}/>
@@ -2388,6 +2399,10 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       <FC as="select" aria-label="Cenário hidrológico" value={cenarioHidrologico} onChange={e=>setCenarioHidrologico(e.target.value)}>
         {CENARIOS_HIDROLOGICOS.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
       </FC>
+      {modo!=='Individual'&&<label style={{display:'flex',alignItems:'flex-start',gap:7,marginTop:7,fontSize:11,color:'var(--text-mid)',cursor:'pointer',lineHeight:1.35}}>
+        <input type="checkbox" checked={usarVazaoIncremental} onChange={e=>setUsarVazaoIncremental(e.target.checked)} style={{marginTop:2}}/>
+        <span>Usar vazões incrementais (1910–2017)</span>
+      </label>}
       {cenarioHidrologico==='fator_personalizado'&&(
         <div style={{marginTop:7}}>
           <div style={rotuloCampo}>Afluência (% da histórica)</div>
@@ -2415,7 +2430,7 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       )}
 
       <Label icon={Calendar}>Período</Label>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginBottom:14}}>
         <div>
           <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Início</div>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4}}>
@@ -2472,6 +2487,8 @@ function ResumoSimulacao({ resultados, simMeta, configRecolhida, onAlternarConfi
     ['Período', simMeta?.periodo],
     ['Demanda', simMeta?.demandas],
     ['Cenário', simMeta?.cenarioHidrologicoNome || 'Histórico'],
+    ['Afluência', simMeta?.usarVazaoIncremental ? 'Incremental' : null],
+    ['Propagação', simMeta?.propagarVertimentoSerie ? 'Vertimento montante→jusante' : null],
     ['Níveis meta', simMeta?.usarNiveisMeta ? 'aplicados' : 'não aplicados'],
   ].filter(([, v]) => v)
   return (
@@ -2646,6 +2663,8 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         indicadoresSistema: data.indicadores_sistema,
         cenarioHidrologicoNome: data.cenario_hidrologico?.nome,
         divisaoParcialParalelo: Boolean(payload.divisao_parcial_paralelo),
+        usarVazaoIncremental: Boolean(data.usar_vazao_incremental),
+        propagarVertimentoSerie: Boolean(data.propagar_vertimento_serie),
         periodo: `${payload.mes_inicial}/${payload.ano_inicial}–${payload.mes_final}/${payload.ano_final}`,
         demandas: payload.reservatorios.map(r=>`${m3sToLps(r.demanda)} L/s`).join(', '),
         geradoEm: new Date(),

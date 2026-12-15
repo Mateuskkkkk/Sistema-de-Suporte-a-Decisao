@@ -95,10 +95,65 @@ def _ler_linhas_csv(dados: bytes) -> list[list]:
     return [linha for linha in leitor if any(str(c).strip() for c in linha)]
 
 
+def _detectar_colunas_matriz(cabecalho: list[str]) -> tuple[int, dict[int, int]] | None:
+    """Detecta formato matriz (Ano × JAN..DEZ). Retorna (idx_ano, {mes_num: idx_col})."""
+    mes_cols: dict[int, int] = {}
+    for idx, col in enumerate(cabecalho):
+        txt = _norm(col).upper()
+        if not txt:
+            continue
+        if txt in ORDEM_MESES:
+            mes_cols[ORDEM_MESES[txt]] = idx
+        elif txt in MESES_EXTENSO:
+            mes_cols[MESES_EXTENSO[txt]] = idx
+    if len(mes_cols) < 12:
+        return None
+    idx_ano = _achar_coluna(cabecalho, ("ano", "year"))
+    if idx_ano is None:
+        usados = set(mes_cols.values())
+        for idx in range(len(cabecalho)):
+            if idx not in usados:
+                idx_ano = idx
+                break
+    if idx_ano is None:
+        return None
+    return idx_ano, mes_cols
+
+
 def _parse_serie(linhas: list[list]) -> list[dict]:
     if len(linhas) < 2:
         raise ValueError("A planilha de vazões precisa de cabeçalho e ao menos uma linha de dados.")
     cab = [str(c or "") for c in linhas[0]]
+
+    # Formato matriz: primeira coluna = Ano (mesmo sem título) e 12 colunas JAN..DEZ
+    matriz = _detectar_colunas_matriz(cab)
+    if matriz is not None:
+        idx_ano, mes_cols = matriz
+        por_data: dict[tuple[int, int], float] = {}
+        for num_linha, row in enumerate(linhas[1:], start=2):
+            if len(row) <= idx_ano or row[idx_ano] is None or str(row[idx_ano]).strip() == "":
+                continue
+            try:
+                ano = int(round(_parse_float(row[idx_ano])))
+            except Exception as exc:
+                raise ValueError(f"Linha {num_linha}: ano inválido ({row[idx_ano]!r}).") from exc
+            for mes_num, idx_col in mes_cols.items():
+                if len(row) <= idx_col or row[idx_col] is None or str(row[idx_col]).strip() == "":
+                    continue
+                try:
+                    vazao = _parse_float(row[idx_col])
+                except Exception as exc:
+                    raise ValueError(f"Linha {num_linha} ({MESES[mes_num - 1]}): {exc}") from exc
+                if vazao < 0:
+                    raise ValueError(f"Linha {num_linha} ({MESES[mes_num - 1]}): a vazão não pode ser negativa.")
+                por_data[(ano, mes_num)] = vazao
+        if not por_data:
+            raise ValueError("Nenhuma linha válida de vazão encontrada no arquivo.")
+        return [
+            {"ano": ano, "mes": MESES[mes - 1], "mes_num": mes, "vazao_m3s": por_data[(ano, mes)]}
+            for ano, mes in sorted(por_data)
+        ]
+
     idx_ano = _achar_coluna(cab, ("ano", "year"))
     idx_mes = _achar_coluna(cab, ("mes", "month"))
     idx_vazao = _achar_coluna(cab, ("vazao", "afluencia", "flow", "q"))

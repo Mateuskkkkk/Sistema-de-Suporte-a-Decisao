@@ -152,6 +152,7 @@ def simular_sistema_n(
     atendimento_transferencia=100.0,
     cenario_hidrossistema=None,
     divisao_parcial_paralelo=False,
+    propagar_vertimento_serie=False,
 ):
     """Simula mês a mês todos os reservatórios."""
     n_res = len(series)
@@ -187,6 +188,7 @@ def simular_sistema_n(
             "transferencia_enviada": np.zeros(n_meses, dtype=float),
             "evaporacao_hm3": np.zeros(n_meses, dtype=float),
             "vertimento_hm3": np.zeros(n_meses, dtype=float),
+            "vertimento_recebido_hm3": np.zeros(n_meses, dtype=float),
             "falha": np.full(n_meses, "Não", dtype=object),
             "modo_operacao": np.full(n_meses, "Normal", dtype=object),
             "responsavel_conjunta": np.zeros(n_meses, dtype=bool),
@@ -229,6 +231,17 @@ def simular_sistema_n(
         return saidas
 
     precisa_pos_natureza = modo_id in {"paralelo", "serie"}
+    propagar_ativo = bool(propagar_vertimento_serie and modo_id == "serie" and n_res > 1)
+    if propagar_ativo:
+        if cenario_fq_ativo:
+            ordem_execucao = [indice_controlador_fq, indice_receptor_fq]
+            receptor_vertimento = {indice_controlador_fq: indice_receptor_fq}
+        else:
+            ordem_execucao = list(range(n_res - 1, -1, -1))
+            receptor_vertimento = {i: i - 1 for i in range(1, n_res)}
+    else:
+        ordem_execucao = list(range(n_res))
+        receptor_vertimento = {}
 
     for t in range(n_meses):
         estado_sistema_fq = None
@@ -402,7 +415,8 @@ def simular_sistema_n(
                 demandas_finais[i] = demandas_iniciais[i] * (1.0 - racionamentos[i] / 100.0)
 
         falhas_do_mes = []
-        for i in range(n_res):
+        vertimento_recebido_hm3 = [0.0] * n_res
+        for i in ordem_execucao:
             p = params[i]
             saida = saidas[i]
             vol_ini = volumes_atuais[i]
@@ -424,6 +438,9 @@ def simular_sistema_n(
             if modo_id == "serie":
                 delta_transferencia_hm3 = (transferencias_registradas[i] - transferencias_enviadas[i]) * HM3_POR_M3S
 
+            vert_rec_hm3 = vertimento_recebido_hm3[i]
+            saida["vertimento_recebido_hm3"][t] = vert_rec_hm3
+
             fonte_cap = max(0.0, float(p.get("fonte_complementar", 0.0) or 0.0))
             fonte_modo = str(p.get("fonte_complementar_modo", "falha") or "falha").lower()
             fonte_cap_hm3 = fonte_cap * HM3_POR_M3S
@@ -435,7 +452,7 @@ def simular_sistema_n(
             demanda_acude_hm3 = max(0.0, demanda_hm3 - alivio_fonte_hm3)
             vol_final, demanda_atendida_acude_hm3, vertimento, evap_hm3 = dinamica_mensal_fast(
                 float(vol_ini),
-                float(afluencias_hm3[i][t] + delta_transferencia_hm3),
+                float(afluencias_hm3[i][t] + delta_transferencia_hm3 + vert_rec_hm3),
                 float(evaporacoes_m[i][t]),
                 float(demanda_acude_hm3),
                 0.0,
@@ -443,6 +460,8 @@ def simular_sistema_n(
                 p["cav_vol"],
                 p["cav_area"],
             )
+            if propagar_ativo and i in receptor_vertimento and vertimento > 0.0:
+                vertimento_recebido_hm3[receptor_vertimento[i]] += vertimento
 
             fonte_extra_hm3 = 0.0
             fonte_restante_hm3 = max(0.0, fonte_cap_hm3 - alivio_fonte_hm3)

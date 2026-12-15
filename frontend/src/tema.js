@@ -52,6 +52,7 @@ export const CSS_CONFIG = `
 .sim-header.mod-topo{margin:0;padding:16px 26px 12px}
 /* painel lateral de configuração acoplado do cabeçalho até a base da janela */
 .cfg-painel{position:sticky;top:var(--topo-h,0px);height:calc(100vh - var(--topo-h,0px));max-height:calc(100vh - var(--topo-h,0px));display:flex;flex-direction:column;background:var(--card);border:0;border-right:1px solid var(--border);border-radius:0;box-shadow:none;overflow-y:auto;overscroll-behavior:contain}
+.cfg-painel>*{flex-shrink:0}
 .cfg-conteudo{padding:16px 26px 48px;display:flex;flex-direction:column;gap:12px;min-width:0}
 @media (max-width:920px){.cfg-painel{position:static;height:auto;max-height:none;overflow:visible;border-right:0;border-bottom:1px solid var(--border)}.cfg-conteudo{padding:14px 12px 36px}}
 @media (max-width:860px){.mod-topo{position:static;border-bottom:0}}
@@ -63,4 +64,5 @@ export const CSS_CONFIG = `
 .aba-transicao{display:flex;flex-direction:column;gap:12px;min-width:0;animation:cfgSurgir .15s ease-out backwards}
 /* rodapé com o botão de executar: fica sempre visível na base do painel lateral */
 .cfg-rodape{position:sticky;bottom:0;z-index:3;margin:auto -18px 0;padding:12px 18px 16px;background:var(--card);border-top:1px solid var(--border);border-radius:0}
+.cfg-painel>*:has(+.cfg-rodape){margin-bottom:16px}
 `
