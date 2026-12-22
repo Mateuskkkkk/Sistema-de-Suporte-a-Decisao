@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useCallback } from 'react'
+﻿import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   AreaChart, Area, LineChart, Line, BarChart, Bar, ComposedChart,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceArea,
@@ -168,7 +168,7 @@ function makeApi(base) {
     runSimulacao:       (payload) => post('/api/simular', payload),
     analisarPersonalizado: (payload) => post('/api/reservatorio-personalizado/analisar', payload),
     gerarRelatorioPdf: async (payload) => {
-      const r = await fetch(`${base}/api/relatorio/pdf`, {
+      const r = await fetch(`${b}/api/relatorio/pdf`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       })
       if (!r.ok) {
@@ -375,10 +375,10 @@ function MetricsRow({ resultados, modo }) {
   const ok    = parseFloat(freq)===0
 
   return (
-    <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(128px,100%),1fr))', gap:10 }}>
+    <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(172px,100%),1fr))', gap:10 }}>
       <div className="sim-fade" style={{ background:'var(--card)', border:`1.5px solid ${ok?'var(--teal-pale)':'var(--red-pale)'}`, borderRadius:'var(--radius)', padding:'14px 16px', boxShadow:'var(--shadow)', position:'relative', overflow:'hidden' }}>
         <div style={{ position:'absolute', top:0, left:0, right:0, height:3, background:ok?'var(--teal)':'var(--red)', borderRadius:'4px 4px 0 0' }} />
-        <div style={{ display:'flex', justifyContent:'space-between', marginBottom:7 }}>
+        <div style={{ display:'flex', justifyContent:'space-between', gap:8, marginBottom:7 }}>
           <div style={{ fontSize:9.5, fontWeight:700, color:'var(--text-light)', textTransform:'uppercase', letterSpacing:'0.06em' }}>{multi ? 'Meses com Falha' : 'Freq. de Falha'}</div>
           <div style={{ width:24, height:24, borderRadius:6, background:ok?'var(--teal-pale)':'var(--red-pale)', display:'flex', alignItems:'center', justifyContent:'center' }}>
             {ok?<CheckCircle2 size={12} color="var(--teal)"/>:<AlertCircle size={12} color="var(--red)"/>}
@@ -739,7 +739,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
           <ResponsiveContainer>
             <ComposedChart data={volZoom.data} margin={{top:4,right:28,left:0,bottom:0}} {...volZoom.props}>
               <CartesianGrid strokeDasharray={"3 3"} stroke="var(--grade)"/>
-              <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+              <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
               <YAxis yAxisId="vol" domain={[0,100]} tick={{fontSize:10,fill:'var(--blue)'}} label={{value:'%',angle:-90,position:'insideLeft',fill:'var(--blue)',fontSize:10}}/>
               <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
               {usarNiveisMeta
@@ -770,7 +770,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
           <ResponsiveContainer>
             <LineChart data={demZoom.data} margin={{top:4,right:20,left:0,bottom:0}} {...demZoom.props}>
               <CartesianGrid strokeDasharray={"3 3"} stroke="var(--grade)"/>
-              <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+              <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
               <YAxis tick={{fontSize:10,fill:'var(--text-light)'}} label={{value:'m³/s',angle:-90,position:'insideLeft',fill:'var(--text-light)',fontSize:10}}/>
               <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
               {activeRes(selDem).map((r,i)=>{const gi=resultados.indexOf(r);return[
@@ -791,7 +791,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
             <ResponsiveContainer>
               <BarChart data={racZoom.data} margin={{top:4,right:20,left:0,bottom:0}} {...racZoom.props}>
                 <CartesianGrid strokeDasharray={"3 3"} stroke="var(--grade)"/>
-                <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+                <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
                 <YAxis domain={[0,100]} tick={{fontSize:10,fill:'var(--text-light)'}} label={{value:'%',angle:-90,position:'insideLeft',fill:'var(--text-light)',fontSize:10}}/>
                 <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
                 {racKeys.map((k,i)=><Bar key={k} dataKey={k} fill={COLORS[resultados.findIndex(r=>r.reservatorio===k)%4]?.stroke||COLORS[0].stroke} fillOpacity={0.75} radius={[3,3,0,0]}/>)}
@@ -809,7 +809,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
           <ResponsiveContainer>
             <LineChart data={serieVazoesZoom.data} margin={{top:4,right:20,left:0,bottom:0}} {...serieVazoesZoom.props}>
               <CartesianGrid strokeDasharray={"3 3"} stroke="var(--grade)"/>
-              <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+              <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
               <YAxis tick={{fontSize:10,fill:'var(--text-light)'}} label={{value:'m³/s',angle:-90,position:'insideLeft',fill:'var(--text-light)',fontSize:10}}/>
               <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
               {serieKeys.map((k,i)=><Line key={k} type="monotone" dataKey={k} stroke={COLORS[i%4].stroke} strokeWidth={1.8} dot={false}/>)}
@@ -827,7 +827,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
             <ResponsiveContainer>
               <BarChart data={trZoom.data} margin={{top:4,right:20,left:0,bottom:0}} {...trZoom.props}>
                 <CartesianGrid strokeDasharray={"3 3"} stroke="var(--grade)"/>
-                <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+                <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
                 <YAxis tick={{fontSize:10,fill:'var(--text-light)'}} label={{value:'m³/s',angle:-90,position:'insideLeft',fill:'var(--text-light)',fontSize:10}}/>
                 <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
                 {trKeys.map((k)=><Bar key={k} dataKey={k} fill="var(--serie-4)" fillOpacity={0.7} radius={[3,3,0,0]}/>)}
@@ -859,9 +859,9 @@ function VazoesDetail({ resultados, modo }) {
     resultados.forEach(res => {
       const d = res.dados.find(x => x.Data === data)
       if (d) {
-        p[`Afluência(${res.reservatorio})`] = parseFloat(d['Afluências (hm³/mês)']) || 0
-        p[`Demanda Atendida(${res.reservatorio})`] = (parseFloat(d['Demanda Atendida (m³/s)']) || 0) * 2.592
-        p[`Evap.(${res.reservatorio})`] = parseFloat(d['Evaporação (hm³)']) || 0
+        p[`Afluência (${res.reservatorio})`] = parseFloat(d['Afluências (hm³/mês)']) || 0
+        p[`Demanda Atendida (${res.reservatorio})`] = (parseFloat(d['Demanda Atendida (m³/s)']) || 0) * 2.592
+        p[`Evap. (${res.reservatorio})`] = parseFloat(d['Evaporação (hm³)']) || 0
       }
     })
     return p
@@ -916,13 +916,13 @@ function VazoesDetail({ resultados, modo }) {
           <ResponsiveContainer>
             <BarChart data={balZoom.data} margin={{top:4,right:20,left:0,bottom:0}} {...balZoom.props}>
               <CartesianGrid strokeDasharray={"3 3"} stroke="var(--grade)"/>
-              <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+              <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
               <YAxis tick={{fontSize:10,fill:'var(--text-light)'}} label={{value:'hm³',angle:-90,position:'insideLeft',fill:'var(--text-light)',fontSize:10}}/>
               <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
               {resultados.map((res,i)=>[
-                <Bar key={`af${i}`} dataKey={`Afluência(${res.reservatorio})`} fill="var(--teal)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
-                <Bar key={`da${i}`} dataKey={`Demanda Atendida(${res.reservatorio})`} fill="var(--yellow)" fillOpacity={0.7} radius={[3,3,0,0]}/>,
-                <Bar key={`ev${i}`} dataKey={`Evap.(${res.reservatorio})`} fill="var(--serie-2)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
+                <Bar key={`af${i}`} dataKey={`Afluência (${res.reservatorio})`} fill="var(--teal)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
+                <Bar key={`da${i}`} dataKey={`Demanda Atendida (${res.reservatorio})`} fill="var(--yellow)" fillOpacity={0.7} radius={[3,3,0,0]}/>,
+                <Bar key={`ev${i}`} dataKey={`Evap. (${res.reservatorio})`} fill="var(--serie-2)" fillOpacity={0.65} radius={[3,3,0,0]}/>,
               ])}
               {balZoom.area}
             </BarChart>
@@ -1491,7 +1491,7 @@ function PlanoSecasPanel({ api, reservatorios, onFaixasChange, faixasSessao, onO
                         </td>
                       ))}
                       <td style={{padding:'6px 8px',borderBottom:'1px solid var(--border-light)',textAlign:'center'}}>
-                        <button onClick={()=>del(i)} style={{background:'none',border:'none',cursor:'pointer',color:'var(--text-light)',padding:3,borderRadius:4,transition:'color 0.15s'}} onMouseEnter={e=>e.currentTarget.style.color='var(--red)'} onMouseLeave={e=>e.currentTarget.style.color='var(--text-light)'}><Trash2 size={12}/></button>
+                        <button onClick={()=>del(i)} aria-label={`Remover faixa ${f.Faixa || i + 1}`} style={{background:'none',border:'none',cursor:'pointer',color:'var(--text-light)',padding:6,borderRadius:4,transition:'color 0.15s'}} onMouseEnter={e=>e.currentTarget.style.color='var(--red)'} onMouseLeave={e=>e.currentTarget.style.color='var(--text-light)'}><Trash2 size={13} aria-hidden="true"/></button>
                       </td>
                     </tr>
                   )
@@ -2025,7 +2025,7 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
           <ResponsiveContainer>
             <LineChart data={serie} margin={{top:4,right:20,left:0,bottom:0}}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--grade)"/>
-              <XAxis dataKey="data" tickFormatter={tickFmt} interval={iv} tick={{fontSize:10,fill:'var(--text-light)'}}/>
+              <XAxis dataKey="data" tickFormatter={tickFmt} interval="preserveStartEnd" minTickGap={36} tick={{fontSize:10,fill:'var(--text-light)'}}/>
               <YAxis domain={[0,100]} tick={{fontSize:10,fill:'var(--text-light)'}}/>
               <Tooltip content={<CTip/>}/><Legend wrapperStyle={{fontSize:10}}/>
               <Line type="monotone" dataKey="Cenário A" stroke="var(--serie-1)" strokeWidth={1.8} dot={false}/>
@@ -2430,20 +2430,20 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       )}
 
       <Label icon={Calendar}>Período</Label>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6,marginBottom:14}}>
+      <div style={{display:'flex',flexDirection:'column',gap:7,marginBottom:14}}>
         <div>
           <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Início</div>
-          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4}}>
-            <FC as="select" aria-label="Mês inicial" value={mesIni} onChange={e=>setMesIni(e.target.value)} style={{fontSize:11}}>{MESES.map(m=><option key={m}>{m}</option>)}</FC>
-            <FC type="number" aria-label="Ano inicial" invalid={Boolean(eg.anoIni||eg.periodo)} value={anoIni} onChange={e=>setAnoIni(e.target.value)} min={ANO_MIN_SERIE} max={ANO_MAX_SERIE} style={{fontSize:11}} placeholder="Ano"/>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
+            <FC as="select" aria-label="Mês inicial" value={mesIni} onChange={e=>setMesIni(e.target.value)} style={{fontSize:11.5}}>{MESES.map(m=><option key={m}>{m}</option>)}</FC>
+            <FC type="number" aria-label="Ano inicial" invalid={Boolean(eg.anoIni||eg.periodo)} value={anoIni} onChange={e=>setAnoIni(e.target.value)} min={ANO_MIN_SERIE} max={ANO_MAX_SERIE} style={{fontSize:11.5}} placeholder="Ano"/>
           </div>
           <ErroCampo>{eg.anoIni}</ErroCampo>
         </div>
         <div>
           <div style={{fontSize:10,color:'var(--text-light)',marginBottom:3,fontWeight:600}}>Fim</div>
-          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:4}}>
-            <FC as="select" aria-label="Mês final" value={mesFim} onChange={e=>setMesFim(e.target.value)} style={{fontSize:11}}>{MESES.map(m=><option key={m}>{m}</option>)}</FC>
-            <FC type="number" aria-label="Ano final" invalid={Boolean(eg.anoFim||eg.periodo)} value={anoFim} onChange={e=>setAnoFim(e.target.value)} min={ANO_MIN_SERIE} max={ANO_MAX_SERIE} style={{fontSize:11}} placeholder="Ano"/>
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
+            <FC as="select" aria-label="Mês final" value={mesFim} onChange={e=>setMesFim(e.target.value)} style={{fontSize:11.5}}>{MESES.map(m=><option key={m}>{m}</option>)}</FC>
+            <FC type="number" aria-label="Ano final" invalid={Boolean(eg.anoFim||eg.periodo)} value={anoFim} onChange={e=>setAnoFim(e.target.value)} min={ANO_MIN_SERIE} max={ANO_MAX_SERIE} style={{fontSize:11.5}} placeholder="Ano"/>
           </div>
           <ErroCampo>{eg.anoFim}</ErroCampo>
         </div>
@@ -2563,6 +2563,17 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
   const [cenarioA,setCenarioA]=useState(null)        // cenário fixado para comparação
   const [segundosSimulando,setSegundosSimulando]=useState(0)
   const [mostrarNiveis,setMostrarNiveis]=useState(false)   // painel de níveis meta após a simulação
+  const [menuExportar,setMenuExportar]=useState(false)
+  const refExportar=useRef(null)
+
+  useEffect(()=>{
+    if(!menuExportar) return
+    const fechar=e=>{ if(!refExportar.current?.contains(e.target)) setMenuExportar(false) }
+    const esc=e=>{ if(e.key==='Escape') setMenuExportar(false) }
+    document.addEventListener('mousedown',fechar)
+    document.addEventListener('keydown',esc)
+    return ()=>{ document.removeEventListener('mousedown',fechar); document.removeEventListener('keydown',esc) }
+  },[menuExportar])
 
   useEffect(() => {
     if (!loading) { setSegundosSimulando(0); return }
@@ -2670,7 +2681,10 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         geradoEm: new Date(),
       })
       setResultTab(t => t === 'comparar' && cenarioA ? 'comparar' : 'indicadores')
-      setTimeout(()=>document.getElementById('sim-anchor')?.scrollIntoView({behavior:'smooth',block:'start'}),200)
+      setTimeout(()=>{
+        const reduzido = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        document.getElementById('sim-anchor')?.scrollIntoView({behavior:reduzido?'auto':'smooth',block:'start'})
+      },200)
     }catch(e){setError(e.message)}
     finally{setLoading(false)}
   }
@@ -2743,8 +2757,8 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
       <div className="sim-header mod-topo" style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
         <div>
           <div style={{display:'flex',alignItems:'center',gap:9,marginBottom:3}}>
-            <Waves size={21} color="var(--orange)" strokeWidth={2}/>
-            <h2 style={{fontSize:19,fontWeight:800,color:'var(--text)',letterSpacing:'-0.01em',margin:0}}>Simulador de Balanço Hídrico</h2>
+            <Waves size={21} color="var(--orange)" strokeWidth={2} aria-hidden="true"/>
+            <h1 style={{fontSize:19,fontWeight:800,color:'var(--text)',letterSpacing:'-0.01em',margin:0}}>Simulador de Balanço Hídrico</h1>
           </div>
           <p style={{fontSize:11.5,color:'var(--text-light)',margin:0}}>
             {resultados?.[0]?.reservatorio
@@ -2768,22 +2782,31 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
             {MAIN_TABS.map(t=><button key={t.id} className={`sim-tab ${activeTab===t.id?'on':'off'}`} onClick={()=>setActiveTab(t.id)}>{t.label}</button>)}
           </div>
           {resultados&&(
-            <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+            <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
               <button className="sim-ghost" onClick={()=>{fixarCenario(); if(resultTab==='comparar') setResultTab('indicadores')}} title="Guarda esta simulação como cenário A para comparar com as próximas">
-                <ArrowLeftRight size={12}/> {cenarioA ? 'Substituir cenário A' : 'Fixar para comparar'}
+                <ArrowLeftRight size={12} aria-hidden="true"/> {cenarioA ? 'Substituir cenário A' : 'Fixar para comparar'}
               </button>
               {cenarioA&&<button className="sim-ghost" onClick={()=>{setCenarioA(null); if(resultTab==='comparar') setResultTab('indicadores')}} title="Remove o cenário fixado">
-                <Trash2 size={12}/> Remover cenário A
+                <Trash2 size={12} aria-hidden="true"/> Remover cenário A
               </button>}
-              <button className="sim-ghost" onClick={exportarPdf} disabled={gerandoPdf} title="Exportar relatório técnico em PDF">
-                <FileText size={12}/> {gerandoPdf ? 'Gerando PDF...' : 'PDF'}
-              </button>
-              <button className="sim-ghost" onClick={()=>exportExcel(resultados, simMeta?.modo||'Individual')}>
-                <FileSpreadsheet size={12}/> Excel
-              </button>
-              <button className="sim-ghost" onClick={()=>{const b=new Blob([JSON.stringify(resultados,null,2)],{type:'application/json'});const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(b),download:'simulacao.json'});a.click()}}>
-                <Download size={12}/> JSON
-              </button>
+              <div className="exp-wrap" ref={refExportar}>
+                <button className="sim-ghost" onClick={()=>setMenuExportar(v=>!v)} aria-expanded={menuExportar} aria-haspopup="menu">
+                  <Download size={12} aria-hidden="true"/> Exportar <ChevronDown size={12} aria-hidden="true"/>
+                </button>
+                {menuExportar&&(
+                  <div className="exp-menu" role="menu">
+                    <button className="exp-item" role="menuitem" disabled={gerandoPdf} onClick={()=>{setMenuExportar(false); exportarPdf()}}>
+                      <FileText size={13} aria-hidden="true"/> {gerandoPdf ? 'Gerando PDF…' : 'Relatório PDF'}
+                    </button>
+                    <button className="exp-item" role="menuitem" onClick={()=>{setMenuExportar(false); exportExcel(resultados, simMeta?.modo||'Individual')}}>
+                      <FileSpreadsheet size={13} aria-hidden="true"/> Planilha Excel (.xlsx)
+                    </button>
+                    <button className="exp-item" role="menuitem" onClick={()=>{setMenuExportar(false); const b=new Blob([JSON.stringify(resultados,null,2)],{type:'application/json'}); const u=URL.createObjectURL(b); const a=Object.assign(document.createElement('a'),{href:u,download:'simulacao.json'}); a.click(); setTimeout(()=>URL.revokeObjectURL(u),1000)}}>
+                      <Download size={13} aria-hidden="true"/> Dados brutos (.json)
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -2835,7 +2858,7 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
               )}
 
               {error&&(
-                <div style={{background:'var(--red-pale)',border:'1.5px solid var(--red)',borderRadius:'var(--radius-sm)',padding:'10px 14px',display:'flex',alignItems:'center',gap:9}}>
+                <div role="alert" style={{background:'var(--red-pale)',border:'1.5px solid var(--red)',borderRadius:'var(--radius-sm)',padding:'10px 14px',display:'flex',alignItems:'center',gap:9}}>
                   <AlertTriangle size={13} color="var(--red)"/>
                   <span style={{flex:1,fontSize:11.5,color:'var(--red)',fontWeight:500}}>{error}</span>
                   <button onClick={()=>setError(null)} aria-label="Fechar mensagem de erro" style={{background:'none',border:'none',cursor:'pointer',color:'var(--red)',fontSize:16,lineHeight:1}}>×</button>

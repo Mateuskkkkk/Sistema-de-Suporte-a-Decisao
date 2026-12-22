@@ -46,12 +46,18 @@ const ESTILO_APP = `
 .app-shell button:focus-visible{outline:2px solid var(--lateral-acento);outline-offset:2px}
 @media (max-width:860px){
   .app-shell{flex-direction:column}
-  .app-lateral{position:sticky;top:0;height:auto;width:100%;flex:0 0 auto;flex-direction:row;align-items:center;gap:8px;padding:8px 10px}
+  .app-lateral{position:sticky;top:0;height:auto;width:100%;flex:0 0 auto;flex-direction:row;align-items:center;gap:6px;padding:6px 8px}
   .app-marca{border:0;margin:0;padding:0}.app-nome,.app-subtitulo,.app-secao,.app-item-desc{display:none}
-  .app-nav{flex-direction:row;flex:1 1 auto;min-width:0;overflow-x:auto;gap:2px}
-  .app-item{min-height:40px;width:auto;flex:0 0 auto;padding:6px 10px;gap:6px}
-  .app-item.ativo::before{left:8px;right:8px;top:auto;bottom:0;width:auto;height:3px;border-radius:3px 3px 0 0}
-  .app-rodape{margin:0;padding:0;border:0}.theme-btn{width:40px;padding:0}.theme-rotulo{display:none}
+  .app-nav{flex-direction:row;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;gap:2px}
+  .app-nav::-webkit-scrollbar{display:none}
+  .app-item{min-height:40px;width:auto;flex:0 0 auto;padding:6px 9px;gap:5px}
+  .app-item.ativo::before{left:6px;right:6px;top:auto;bottom:0;width:auto;height:3px;border-radius:3px 3px 0 0}
+  .app-rodape{margin:0;padding:0;border:0}.theme-btn{width:38px;min-height:38px;padding:0}.theme-rotulo{display:none}
+}
+@media (max-width:560px){
+  .app-marca{display:none}
+  .app-item{flex:1 1 0;flex-direction:column;justify-content:center;align-items:center;gap:2px;padding:5px 2px;min-height:44px}
+  .app-item-rotulo{font-size:10.5px;line-height:1.1;text-align:center}
 }`
 
 // Campos em que o valor é selecionado ao receber o foco, para que o usuário
@@ -63,7 +69,16 @@ export default function App() {
   // reservatório escolhido no mapa da tela inicial, pré-selecionado no módulo aberto
   const [acudeInicial, setAcudeInicial] = useState(null)
   const [curvasOtimizadas, setCurvasOtimizadas] = useState(null)
-  const [darkMode, setDarkMode] = useState(false)
+  const [darkMode, setDarkMode] = useState(() => {
+    try { return localStorage.getItem('ssd_dark_mode') === '1' } catch { return false }
+  })
+
+  useEffect(() => {
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light'
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', darkMode ? '#0b1220' : '#f4f7fa')
+    try { localStorage.setItem('ssd_dark_mode', darkMode ? '1' : '0') } catch { /* ignore */ }
+  }, [darkMode])
   // na versão desktop a interface e a API ficam no mesmo endereço
   const apiUrl = import.meta.env.MODE === 'desktop' ? '.' : import.meta.env.VITE_API_URL
   const campoSelecionado = useRef(null)
@@ -117,6 +132,7 @@ export default function App() {
   return (
     <div className={`app-shell ${darkMode ? 'app-dark' : ''}`}
       onFocus={selecionarAoFocar} onMouseUp={manterSelecao} onKeyDown={liberarSelecao} onBlur={liberarSelecao}>
+      <a href="#conteudo" className="skip-link">Pular para o conteúdo principal</a>
       <style>{ESTILO_APP + CSS_CONFIG}</style>
       <aside className="app-lateral" aria-label="Navegação principal">
         <div className="app-marca">
@@ -147,15 +163,15 @@ export default function App() {
         </nav>
         <div className="app-rodape">
           <button className="theme-btn" aria-pressed={darkMode} aria-label={darkMode ? 'Modo Claro' : 'Modo Escuro'} onClick={() => setDarkMode(v => !v)}>
-            {darkMode ? <Sun size={15} /> : <Moon size={15} />}
+            {darkMode ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
             <span className="theme-rotulo">{darkMode ? 'Modo Claro' : 'Modo Escuro'}</span>
           </button>
         </div>
       </aside>
-      <main className="app-conteudo">
+      <main id="conteudo" className="app-conteudo">
 
       <div key={view} className="app-transicao">
-      <Suspense fallback={<div style={{ padding: '48px 26px', color: 'var(--text-light)', fontSize: 13 }}>Carregando módulo...</div>}>
+      <Suspense fallback={<div style={{ padding: '48px 26px', color: 'var(--text-light)', fontSize: 13 }}>Carregando módulo…</div>}>
       {view === 'inicio' ? (
         <Inicio
           apiUrl={apiUrl}

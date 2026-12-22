@@ -4,9 +4,8 @@ import {
   Tooltip, XAxis, YAxis, ZAxis,
 } from 'recharts'
 import { CloudRain, Droplets, Play, RefreshCw, Search, Shuffle } from 'lucide-react'
-import { VARS_ESCURO } from './tema'
+import { cssEscuro } from './tema'
 
-const MESES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ']
 const EMISSOES = [
   { mes: 10, rotulo: 'Outubro (ano anterior)' },
   { mes: 11, rotulo: 'Novembro (ano anterior)' },
@@ -20,7 +19,7 @@ const NOMES_CONJUNTOS = {
   ambos_quadra: 'Niño 3.4 + gradiente + quadra anterior',
 }
 
-const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pc-dark{${VARS_ESCURO}}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:8px;min-height:44px;padding:10px 13px;font:700 13.5px 'Fira Sans',sans-serif;cursor:pointer;background:var(--orange);color:#fff;width:100%;transition:background .18s}.pc-btn:hover:not(:disabled){background:var(--orange-deep)}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
+const ESTILO = `.pc-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}${cssEscuro('.pc-root.pc-dark')}.pc-dark .pc-btn{color:#082f49}.pc-table td{font-variant-numeric:tabular-nums}.pc-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;align-items:start}.pc-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:8px;min-height:44px;padding:10px 13px;font:700 13.5px 'Fira Sans',sans-serif;cursor:pointer;background:var(--orange);color:#fff;width:100%;transition:background .18s}.pc-btn:hover:not(:disabled){background:var(--orange-deep)}.pc-btn:disabled{cursor:not-allowed;opacity:.6}.pc-section{border-top:1.5px solid var(--border-light);padding-top:12px;margin-top:12px;display:flex;flex-direction:column;gap:10px}.pc-table{width:100%;border-collapse:collapse;font-size:12px}.pc-table th{background:var(--card);color:var(--text-light);text-align:left;padding:7px 8px;border-bottom:1.5px solid var(--border-light)}.pc-table td{padding:7px 8px;border-bottom:1px solid var(--border-light)}.pc-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}@keyframes pc-spin{to{transform:rotate(360deg)}}.pc-spin{animation:pc-spin 1s linear infinite}@media(max-width:920px){.pc-layout{grid-template-columns:1fr}}`
 
 function apiBase(apiUrl) {
   return apiUrl || import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -42,7 +41,7 @@ function Field({ label, children, dica }) {
 
 const estiloControle = {
   width: '100%', minHeight: 38, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--campo)',
-  color: 'var(--text)', padding: '8px 11px', font: "500 13px 'Fira Sans', sans-serif", outline: 'none',
+  color: 'var(--text)', padding: '8px 11px', font: "500 13px 'Fira Sans', sans-serif",
 }
 
 function Metrica({ rotulo, valor, sub }) {
@@ -75,6 +74,25 @@ function Dica({ active, payload, label }) {
       {linha('Previsão P90', d.faixa?.[1], 'var(--orange-deep)')}
       {linha('Climatologia mediana', d.climMediana, 'var(--blue)')}
       {d.observado !== undefined && d.observado !== null && linha('Observado', d.observado, 'var(--teal)')}
+    </div>
+  )
+}
+
+function DicaVolume({ active, payload, label }) {
+  if (!active || !payload?.length) return null
+  const d = payload[0].payload
+  const linha = (nome, v, cor) => (
+    <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+      <span style={{ color: cor, fontWeight: 800 }}>{nome}</span><span style={{ fontFamily: 'Fira Code' }}>{fmt(v, 1)}%</span>
+    </div>
+  )
+  return (
+    <div style={{ background: 'var(--card)', border: '1.5px solid var(--border)', borderRadius: 8, padding: '8px 10px', boxShadow: 'var(--shadow)', fontSize: 11, minWidth: 190 }}>
+      <div style={{ fontWeight: 900, marginBottom: 4 }}>{label} (% da capacidade)</div>
+      {linha('Previsão P10', d.prevFaixa?.[0], 'var(--serie-2)')}
+      {linha('Previsão mediana', d.prevMed, 'var(--serie-2)')}
+      {linha('Previsão P90', d.prevFaixa?.[1], 'var(--serie-2)')}
+      {linha('Climatologia mediana', d.climMed, 'var(--blue)')}
     </div>
   )
 }
@@ -289,8 +307,8 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
         </div>
         <Field label="Reservatório">
           <div style={{ position: 'relative' }}>
-            <Search size={13} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />
-            <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Digite para buscar..." style={{ ...estiloControle, paddingLeft: 30 }} />
+            <Search size={13} aria-hidden="true" style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />
+            <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Digite para buscar…" style={{ ...estiloControle, paddingLeft: 30 }} />
             {busca && busca !== reservatorio && filtrados.length > 0 && (
               <div style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: 'calc(100% + 4px)', maxHeight: 220, overflow: 'auto', background: 'var(--card)', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-xs)', boxShadow: 'var(--shadow)', padding: 4 }}>
                 {filtrados.map(nome => (
@@ -343,14 +361,14 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
         </div>
         <div className="cfg-rodape">
           <button className="pc-btn" onClick={prever} disabled={carregando || !reservatorio}>
-            {carregando ? <RefreshCw size={14} className="pc-spin" /> : <Shuffle size={14} />}
-            {carregando ? 'Calculando...' : 'Gerar cenários'}
+            {carregando ? <RefreshCw size={14} className="pc-spin" aria-hidden="true" /> : <Shuffle size={14} aria-hidden="true" />}
+            {carregando ? 'Calculando…' : 'Gerar cenários'}
           </button>
         </div>
       </aside>
 
       <div className="cfg-conteudo" style={{ gap: 14 }}>
-        {erro && <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 800, background: 'var(--red-pale)', color: 'var(--red)' }}>{erro}</div>}
+        {erro && <div role="alert" style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 800, background: 'var(--red-pale)', color: 'var(--red)' }}>{erro}</div>}
         {resultado?.aviso && <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, background: 'var(--orange-pale)', color: 'var(--orange-deep)' }}>{resultado.aviso}</div>}
 
         {!resultado && !erro && (
@@ -401,26 +419,26 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
                 </div>
                 <button type="button" onClick={buscarVolumeAtual} disabled={buscandoVol || !resAtual?.COD}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 11px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--card)', color: 'var(--orange-deep)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
-                  <Droplets size={13} /> {buscandoVol ? 'Consultando...' : 'Usar volume atual (Portal Hidrológico)'}
+                  <Droplets size={13} aria-hidden="true" /> {buscandoVol ? 'Consultando…' : 'Usar volume atual (Portal Hidrológico)'}
                 </button>
               </div>
               {volumePortal && (
-                <div style={{ fontSize: 11, color: 'var(--teal)', fontWeight: 700, marginBottom: 8 }}>
+                <div role="status" aria-live="polite" style={{ fontSize: 11, color: 'var(--teal)', fontWeight: 700, marginBottom: 8 }}>
                   Leitura mais recente ({volumePortal.data}): {fmt(volumePortal.volume_percent, 2)}% ({fmt(volumePortal.volume_hm3, 2)} hm³ / {fmt(volumePortal.capacidade_hm3, 2)} hm³).
                 </div>
               )}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 10, alignItems: 'end' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
                 <Field label="Volume inicial (%)">
                   <input type="number" min="0" max="100" step="0.5" value={volInicialPct} onChange={e => setVolInicialPct(e.target.value)} style={estiloControle} />
                 </Field>
                 <Field label="Demanda (L/s)">
                   <input type="number" min="0" step="10" value={demandaLps} onChange={e => setDemandaLps(e.target.value)} style={estiloControle} />
                 </Field>
-                <button type="button" className="pc-btn" onClick={simularNoAcude} disabled={simulandoCenarios} style={{ width: 'auto', minHeight: 38, padding: '0 16px', fontSize: 12.5 }}>
-                  <Play size={13} /> {simulandoCenarios ? 'Simulando...' : 'Simular cenários'}
+                <button type="button" className="pc-btn" onClick={simularNoAcude} disabled={simulandoCenarios} style={{ minHeight: 38, padding: '0 16px', fontSize: 12.5 }}>
+                  <Play size={13} aria-hidden="true" /> {simulandoCenarios ? 'Simulando…' : 'Simular cenários'}
                 </button>
               </div>
-              {erroSim && <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--red)', fontWeight: 700 }}>{erroSim}</div>}
+              {erroSim && <div role="alert" style={{ marginTop: 8, fontSize: 11.5, color: 'var(--red)', fontWeight: 700 }}>{erroSim}</div>}
               {simCenarios?.previsao?.[0] && (() => {
                 const sp = simCenarios.previsao[0]
                 const sc = simCenarios.climatologia[0]
@@ -443,7 +461,7 @@ function CenariosKnn({ apiUrl, acudeInicial }) {
                           <CartesianGrid strokeDasharray="3 3" stroke="var(--grade)" />
                           <XAxis dataKey="mes" tick={{ fontSize: 10, fill: 'var(--text-light)' }} />
                           <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: 'var(--text-light)' }} label={{ value: '%', angle: -90, position: 'insideLeft', fill: 'var(--text-light)', fontSize: 10 }} />
-                          <Tooltip content={<Dica />} />
+                          <Tooltip content={<DicaVolume />} />
                           <Legend wrapperStyle={{ fontSize: 11 }} />
                           <Area type="linear" dataKey="prevFaixa" name="Volume previsto P10–P90 (%)" stroke="none" fill="var(--serie-2)" fillOpacity={0.25} isAnimationActive={false} />
                           <Line type="linear" dataKey="climMed" name="Climatologia P50 (%)" stroke="var(--blue)" strokeDasharray="5 4" strokeWidth={1.8} dot={false} isAnimationActive={false} />
@@ -505,8 +523,8 @@ export default function PainelPrevisao({ apiUrl, acudeInicial, darkMode = false 
       <style>{ESTILO}</style>
       <div className="mod-topo">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 4 }}>
-          <CloudRain size={22} color="var(--orange)" />
-          <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>Cenários de afluência da quadra chuvosa</h2>
+          <CloudRain size={22} color="var(--orange)" aria-hidden="true" />
+          <h1 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>Cenários de afluência da quadra chuvosa</h1>
         </div>
         <p style={{ margin: 0, color: 'var(--text-light)', fontSize: 11.5 }}>
           Previsão por reamostragem dos anos com estado climático mais parecido, com a climatologia como referência.

@@ -7,7 +7,7 @@ import {
 import {
   Activity, CheckCircle2, Database, Play, RefreshCw, Send,
   Download, FileSpreadsheet, FileText, Plus, Search, Trash2, X,
-  ShieldCheck, Scale, Droplets, ChevronLeft, ChevronRight,
+  ShieldCheck, Scale, Droplets, ChevronDown, ChevronLeft, ChevronRight,
 } from 'lucide-react'
 import * as XLSX from './utils/planilha'
 import { elementToPngDataUrl } from './components/ChartExportMenu'
@@ -567,6 +567,17 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const [zoomDomain, setZoomDomain] = useState(null)
   const levelsChartRef = useRef(null)
   const volumeChartRef = useRef(null)
+  const [menuExportar, setMenuExportar] = useState(false)
+  const refExportar = useRef(null)
+
+  useEffect(() => {
+    if (!menuExportar) return
+    const fechar = e => { if (!refExportar.current?.contains(e.target)) setMenuExportar(false) }
+    const esc = e => { if (e.key === 'Escape') setMenuExportar(false) }
+    document.addEventListener('mousedown', fechar)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', fechar); document.removeEventListener('keydown', esc) }
+  }, [menuExportar])
 
   const scenario = scenarios.find(s => s.id === activeScenarioId) || scenarios[0]
   const resultadoBruto = resultsByScenario[activeScenarioId] || null
@@ -1157,7 +1168,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Relat&oacute;rio da otimiza&ccedil;&atilde;o - ${escapeHtml(reservatorio)}</title>
   <style>
-    body{font-family:Arial,sans-serif;margin:0;color:#0f172a;background:#fff}main{max-width:1120px;margin:0 auto;padding:32px}
+    body{font-family:'Fira Sans',sans-serif;margin:0;color:#0f172a;background:#fff}main{max-width:1120px;margin:0 auto;padding:32px}
     h1{font-size:24px;margin:0 0 5px}h2{font-size:16px;margin:28px 0 10px;color:#075985}p{margin:4px 0;color:#475569}
     .meta{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:22px 0}.meta div{border:1px solid #dbe3ea;padding:10px}.meta b{display:block;font-size:11px;color:#5b6b7d;margin-bottom:4px}
     figure{margin:12px 0 24px;border:1px solid #dbe3ea;padding:12px;break-inside:avoid}figure img{display:block;width:100%;height:auto}figcaption{font-size:12px;font-weight:700;margin-bottom:9px}
@@ -1224,26 +1235,35 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
       <style>{`.opt-side,.opt-side-top,.opt-side-body,.opt-tab,.opt-btn,.opt-label,.opt-period-name,.opt-matrix-title,.opt-perm-table,.opt-section-title,.opt-search-input,.opt-search-item,.opt-side select,.opt-side input[type=number],.opt-matrix input,.opt-run{font-family:'Fira Sans',sans-serif}.opt-input-card{background:transparent!important;border:0!important;border-radius:0!important;padding:0!important}.opt-side-body{gap:18px}.opt-matrix-title{color:var(--text-light);letter-spacing:0}.opt-matrix-labels{gap:4px;margin-bottom:4px}.opt-matrix-labels span{font-family:'Fira Sans',sans-serif;font-weight:800}.opt-demand-input,.opt-side select,.opt-side input[type=number],.opt-matrix input{border-radius:var(--radius-xs)!important}.opt-matrix{gap:4px;border:0!important;border-radius:0!important;background:transparent!important;overflow:visible}.opt-matrix input{background:var(--card);color:var(--text);border:1.5px solid var(--border)!important;box-shadow:none!important;padding:8px 4px}.opt-matrix input:last-child{border-right:1.5px solid var(--border)!important}.sim-root:not(.opt-dark) .opt-side{background:var(--card);border:1.5px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}.sim-root:not(.opt-dark) .opt-side-top,.sim-root:not(.opt-dark) .opt-side-body{background:var(--card);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tabbar{background:var(--card);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tab{background:transparent;color:var(--text-light);border-color:var(--border-light)}.sim-root:not(.opt-dark) .opt-tab.active,.sim-root:not(.opt-dark) .opt-tab-add:hover{background:var(--orange-pale);color:var(--orange-deep)}.sim-root:not(.opt-dark) .opt-search-input,.sim-root:not(.opt-dark) .opt-search-menu{background:var(--card);color:var(--text);border-color:var(--border)}.sim-root:not(.opt-dark) .opt-search-item{color:var(--text)}.sim-root:not(.opt-dark) .opt-search-item:hover{background:var(--orange-pale);color:var(--orange-deep)}.sim-root:not(.opt-dark) .opt-side select,.sim-root:not(.opt-dark) .opt-side input[type=number],.sim-root:not(.opt-dark) .opt-matrix input{background:var(--card);color:var(--text);border-color:var(--border)!important}.sim-root:not(.opt-dark) .opt-ghost{background:var(--card);color:var(--text-mid);border-color:var(--border)}.opt-dark .opt-side select,.opt-dark .opt-side input[type=number],.opt-dark .opt-matrix input{background:var(--campo);color:var(--text);border-color:var(--border)!important}`}</style>
 
       <style>{`.opt-side{position:sticky!important;top:var(--topo-h, 0px)!important;height:calc(100vh - var(--topo-h, 0px))!important;max-height:calc(100vh - var(--topo-h, 0px))!important;display:flex;flex-direction:column;overflow:hidden!important}.opt-side-scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.opt-side-scroll::-webkit-scrollbar{width:8px}.opt-side-scroll::-webkit-scrollbar-thumb{background:var(--border);border:2px solid var(--card);border-radius:8px}.opt-run-dock{flex:none;padding:12px 16px 16px;border-top:1.5px solid var(--border-light);background:var(--card);position:relative;z-index:2}.opt-run-dock .opt-run{margin:0}.opt-band-names{display:flex;flex-direction:column;gap:6px;margin:10px auto 0;width:88%}.opt-band-name-row{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:7px}.opt-band-cor{position:relative;display:block;width:14px;height:14px;border-radius:50%;cursor:pointer;box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--border);transition:transform .15s}.opt-band-cor:hover{transform:scale(1.2)}.opt-band-cor:focus-within{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--orange-deep)}.opt-band-name-row .opt-band-cor input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0}.opt-band-reset{justify-self:start;background:none;border:0;padding:2px 0;color:var(--orange-deep);font:700 10.5px 'Fira Sans',sans-serif;cursor:pointer;text-decoration:underline}.opt-band-dot{width:8px;height:8px;border-radius:50%;display:block}.opt-band-name-row input{width:100%;min-width:0;border:1.5px solid var(--border);border-radius:var(--radius-xs);background:var(--card);color:var(--text);font:700 11px 'Fira Sans',sans-serif;padding:7px 8px;outline:none}.opt-band-name-row input:focus{border-color:var(--orange-deep);box-shadow:0 0 0 2px var(--orange-pale)}.opt-dark .opt-band-name-row input{background:var(--campo);color:var(--text);border-color:var(--border)}.opt-metodo{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border:1.5px solid var(--border);border-radius:9px;background:var(--bg)}.opt-metodo-btn{border:0;border-radius:6px;background:transparent;color:var(--text-light);font:800 10.5px 'Fira Sans',sans-serif;padding:7px 4px;cursor:pointer}.opt-metodo-btn.active{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 4px rgba(0,0,0,.12)}.opt-metodo-desc{margin:6px 2px 0;font-size:10.5px;line-height:1.4;color:var(--text-light);text-align:center}.opt-pareto-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px}.opt-pareto-card{display:flex;flex-direction:column;gap:4px;text-align:left;border:1.5px solid var(--border);border-left:4px solid var(--cor-destaque);border-radius:var(--radius-sm);background:var(--card);color:var(--text);padding:9px 11px;cursor:pointer;font-family:'Fira Sans',sans-serif}.opt-pareto-card:hover:not(:disabled){border-color:var(--cor-destaque)}.opt-pareto-card.active{background:color-mix(in srgb,var(--cor-destaque) 12%,var(--card));border-color:var(--cor-destaque)}.opt-pareto-card:disabled{opacity:.6;cursor:default}.opt-pareto-card.ref{cursor:default;border-style:dashed;border-left-style:solid}.opt-pareto-card-title{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:900;color:var(--cor-destaque)}.opt-pareto-card-text{font-size:10.5px;line-height:1.4;color:var(--text-mid)}.opt-metricas{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:4px 0 14px}.opt-metrica{display:flex;flex-direction:column;gap:2px;border:1.5px solid var(--border-light);border-radius:var(--radius-sm);padding:8px 10px}.opt-metrica-rotulo{font-size:9.5px;font-weight:800;text-transform:uppercase;color:var(--text-light)}.opt-metrica strong{font-size:15px;color:var(--text)}.opt-metrica-detalhe{font-size:10px;color:var(--text-light)}.opt-btn:disabled{opacity:.45;cursor:default}@media(min-width:921px){.opt-layout{grid-template-columns:340px minmax(0,1fr)!important;gap:0!important}}@media(max-width:920px){.opt-layout{grid-template-columns:1fr!important;gap:0!important}.opt-side{position:static!important;top:0!important;height:auto!important;max-height:none!important;overflow:visible!important;border-right:0!important;border-bottom:1px solid var(--border)!important}.opt-side-scroll{overflow:visible;scrollbar-gutter:auto}}`}</style>
-      <style>{`.opt-side{border:0!important;border-right:1px solid var(--border)!important;border-radius:0!important;box-shadow:none!important;font-family:'Fira Sans',sans-serif!important;background:var(--card)!important}.opt-side-top{padding:20px 18px 14px!important}.opt-side .opt-label,.opt-side .opt-label.center{display:block;text-align:left!important;text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important;margin:0 0 6px!important}.opt-side-top>div+div{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}.opt-side input:not([type=range]):not([type=checkbox]):not([type=radio]),.opt-side select{min-height:36px;border:1px solid var(--border)!important;border-radius:8px!important;background:var(--campo)!important;color:var(--text)!important;font:500 13px 'Fira Sans',sans-serif!important}.opt-side input:focus,.opt-side select:focus{border-color:var(--orange)!important;box-shadow:0 0 0 3px rgba(3,105,161,.16)!important;outline:none}.opt-side .opt-search{width:100%!important}.opt-side .opt-matrix-title,.opt-side .opt-section-title,.opt-side .opt-period-name{text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important}.opt-side .opt-run{min-height:44px!important;border-radius:8px!important;background:var(--orange)!important;color:#fff!important;font:700 13.5px 'Fira Sans',sans-serif!important;text-transform:none!important;letter-spacing:0!important;box-shadow:none!important}.opt-side .opt-run:hover:not(:disabled){background:var(--orange-deep)!important}.app-dark .opt-side .opt-run{color:#082f49!important}.opt-side .opt-metodo-btn{font:600 12px 'Fira Sans',sans-serif!important;text-transform:none!important}`}</style>
+      <style>{`.opt-side{border:0!important;border-right:1px solid var(--border)!important;border-radius:0!important;box-shadow:none!important;font-family:'Fira Sans',sans-serif!important;background:var(--card)!important}.opt-side-top{padding:20px 18px 14px!important}.opt-side .opt-label,.opt-side .opt-label.center{display:block;text-align:left!important;text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important;margin:0 0 6px!important}.opt-side-top>div+div{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}.opt-side input:not([type=range]):not([type=checkbox]):not([type=radio]),.opt-side select{min-height:36px;border:1px solid var(--border)!important;border-radius:8px!important;background:var(--campo)!important;color:var(--text)!important;font:500 13px 'Fira Sans',sans-serif!important}.opt-side input:focus,.opt-side select:focus{border-color:var(--orange)!important;box-shadow:0 0 0 3px rgba(3,105,161,.16)!important;outline:none}.opt-side .opt-search{width:100%!important}.opt-side .opt-matrix-title,.opt-side .opt-section-title,.opt-side .opt-period-name{text-transform:none!important;font:600 12px 'Fira Sans',sans-serif!important;color:var(--text-mid)!important;letter-spacing:0!important}.opt-side .opt-run{min-height:44px!important;border-radius:8px!important;background:var(--orange)!important;color:#fff!important;font:700 13.5px 'Fira Sans',sans-serif!important;text-transform:none!important;letter-spacing:0!important;box-shadow:none!important}.opt-side .opt-run:hover:not(:disabled){background:var(--orange-deep)!important}.app-dark .opt-side .opt-run,.opt-dark .opt-primary{color:#082f49!important}.opt-side .opt-metodo-btn{font:600 12px 'Fira Sans',sans-serif!important;text-transform:none!important}.opt-avancado{border-top:1px solid var(--border);padding-top:10px;margin-top:10px}.opt-avancado>summary{cursor:pointer;font:700 12px 'Fira Sans',sans-serif;color:var(--orange-deep);list-style:none;display:flex;align-items:center;justify-content:space-between;padding:4px 0}.opt-avancado>summary::-webkit-details-marker{display:none}.opt-avancado>summary::after{content:'▾';font-size:11px;transition:transform .15s}.opt-avancado[open]>summary::after{transform:rotate(180deg)}.opt-avancado-corpo{display:flex;flex-direction:column;gap:12px;margin-top:10px}.opt-tab-wrap{display:inline-flex;align-items:center;border-right:1px solid var(--border-light)}.opt-tab-wrap.active{background:var(--orange-pale)}.opt-tab-wrap .opt-tab{border-right:0!important}.opt-tab-wrap .opt-tab-close{padding:6px 8px 6px 2px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-light)}.opt-tab-wrap .opt-tab-close:hover{color:var(--red)}`}</style>
 
       <div className="mod-topo" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 3 }}>
-            <Activity size={21} color="var(--orange)" />
-            <h2 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>Otimizador de Níveis Meta</h2>
+            <Activity size={21} color="var(--orange)" aria-hidden="true" />
+            <h1 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>Otimizador de Níveis Meta</h1>
           </div>
-          <p style={{ fontSize: 11.5, color: 'var(--text-light)', margin: 0 }}>Calcule curvas guia por PSO (metas de garantia) ou NSGA-II (segurança × água entregue) e envie os limites mensais para o simulador.</p>
+          <p style={{ fontSize: 11.5, color: 'var(--text-light)', margin: 0 }}>Calcule curvas-guia por PSO (metas de garantia) ou NSGA-II (segurança × água entregue) e envie os limites mensais para o simulador.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {result && (
             <>
-              <button className="opt-btn opt-ghost" onClick={exportCurvesCSV}><Download size={14} /> CSV Curvas</button>
-              <button className="opt-btn opt-ghost" onClick={exportVolumesCSV}><Download size={14} /> CSV Volumes</button>
-              <button className="opt-btn opt-ghost" onClick={exportSimulationExcel}><FileSpreadsheet size={14} /> Planilha Simulação</button>
-              <button className="opt-btn opt-ghost" onClick={exportOptimizationExcel}><FileSpreadsheet size={14} /> Excel Resultados</button>
-              <button className="opt-btn opt-ghost" onClick={exportOptimizationReport}><FileText size={14} /> Salvar relat&oacute;rio</button>
-              <button className="opt-btn opt-primary" onClick={apply}>
-                <Send size={14} /> Aplicar no Simulador
+              <div className="exp-wrap" ref={refExportar}>
+                <button type="button" className="opt-btn opt-ghost" onClick={() => setMenuExportar(v => !v)} aria-expanded={menuExportar} aria-haspopup="menu">
+                  <Download size={14} aria-hidden="true" /> Exportar <ChevronDown size={13} aria-hidden="true" />
+                </button>
+                {menuExportar && (
+                  <div className="exp-menu" role="menu">
+                    <button type="button" className="exp-item" role="menuitem" onClick={() => { setMenuExportar(false); exportOptimizationReport() }}><FileText size={13} aria-hidden="true" /> Relatório visual (.html)</button>
+                    <button type="button" className="exp-item" role="menuitem" onClick={() => { setMenuExportar(false); exportOptimizationExcel() }}><FileSpreadsheet size={13} aria-hidden="true" /> Excel resultados (.xlsx)</button>
+                    <button type="button" className="exp-item" role="menuitem" onClick={() => { setMenuExportar(false); exportSimulationExcel() }}><FileSpreadsheet size={13} aria-hidden="true" /> Planilha simulação (.xlsx)</button>
+                    <button type="button" className="exp-item" role="menuitem" onClick={() => { setMenuExportar(false); exportCurvesCSV() }}><Download size={13} aria-hidden="true" /> Curvas (.csv)</button>
+                    <button type="button" className="exp-item" role="menuitem" onClick={() => { setMenuExportar(false); exportVolumesCSV() }}><Download size={13} aria-hidden="true" /> Volumes (.csv)</button>
+                  </div>
+                )}
+              </div>
+              <button type="button" className="opt-btn opt-primary" onClick={apply}>
+                <Send size={14} aria-hidden="true" /> Aplicar no Simulador
               </button>
             </>
           )}
@@ -1370,14 +1390,6 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
             </div>
 
             <div>
-              <label className="opt-label">Probabilidade de afluência</label>
-              <div className="opt-control-row">
-                <input type="range" min="0.05" max="0.95" step="0.05" value={prob} onChange={e => setProb(Number(e.target.value))} />
-                <input className="opt-mini" type="number" min="0" max="1" step="0.05" value={prob} onChange={e => setProb(Number(e.target.value))} />
-              </div>
-            </div>
-
-            <div>
               <label className="opt-label center">Método de otimização</label>
               <div className="opt-metodo" role="radiogroup" aria-label="Método de otimização">
                 {METODOS.map(m => (
@@ -1390,82 +1402,19 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
               <p className="opt-metodo-desc">{METODOS.find(m => m.id === metodo)?.descricao}</p>
             </div>
 
-            {metodo === 'pso' ? (
-              <>
-                <div>
-                  <label className="opt-label">Iterações PSO</label>
-                  <div className="opt-control-row">
-                    <input type="range" min="10" max="500" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
-                    <input className="opt-mini" type="number" min="10" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
-                  </div>
+            {metodo !== 'pso' && (
+              <div>
+                <label className="opt-label center">Critério da água entregue</label>
+                <div className="opt-metodo" role="radiogroup" aria-label="Critério da água entregue">
+                  {CRITERIOS.map(c => (
+                    <button key={c.id} type="button" role="radio" aria-checked={criterioEntrega === c.id}
+                      className={`opt-metodo-btn ${criterioEntrega === c.id ? 'active' : ''}`} onClick={() => setCriterioEntrega(c.id)}>
+                      {c.nome}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <label className="opt-label">Limites das faixas (% do volume)</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Mín. (%)</span>
-                      <input type="number" min="5" max="85" step="1" value={nivelMinPct} onChange={e => setNivelMinPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
-                    </label>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Máx. (%)</span>
-                      <input type="number" min="15" max="98" step="1" value={nivelMaxPct} onChange={e => setNivelMaxPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
-                    </label>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Larg. mín.</span>
-                      <input type="number" min="0" max="25" step="1" value={larguraMinimaPso} onChange={e => setLarguraMinimaPso(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
-                    </label>
-                  </div>
-                  <p className="opt-metodo-desc">Intervalo de busca dos níveis meta (padrão 10% a 90%) e distância mínima opcional entre faixas vizinhas.</p>
-                </div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <label className="opt-label center">Critério da água entregue</label>
-                  <div className="opt-metodo" role="radiogroup" aria-label="Critério da água entregue">
-                    {CRITERIOS.map(c => (
-                      <button key={c.id} type="button" role="radio" aria-checked={criterioEntrega === c.id}
-                        className={`opt-metodo-btn ${criterioEntrega === c.id ? 'active' : ''}`} onClick={() => setCriterioEntrega(c.id)}>
-                        {c.nome}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="opt-metodo-desc">{CRITERIOS.find(c => c.id === criterioEntrega)?.descricao}</p>
-                </div>
-                <div>
-                  <label className="opt-label">População NSGA-II</label>
-                  <div className="opt-control-row">
-                    <input type="range" min="20" max="400" step="10" value={populacao} onChange={e => setPopulacao(Number(e.target.value))} />
-                    <input className="opt-mini" type="number" min="20" max="400" step="10" value={populacao} onChange={e => setPopulacao(Number(e.target.value))} />
-                  </div>
-                </div>
-                <div>
-                  <label className="opt-label">Gerações NSGA-II</label>
-                  <div className="opt-control-row">
-                    <input type="range" min="5" max="500" step="5" value={geracoes} onChange={e => setGeracoes(Number(e.target.value))} />
-                    <input className="opt-mini" type="number" min="5" max="500" step="5" value={geracoes} onChange={e => setGeracoes(Number(e.target.value))} />
-                  </div>
-                </div>
-                <div>
-                  <label className="opt-label">Limites das faixas (% do volume)</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Limite mínimo (%)</span>
-                      <input type="number" min="5" max="85" step="1" value={nivelMinPct} onChange={e => setNivelMinPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
-                    </label>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Limite máximo (%)</span>
-                      <input type="number" min="15" max="98" step="1" value={nivelMaxPct} onChange={e => setNivelMaxPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
-                    </label>
-                  </div>
-                  <label className="opt-label">Largura mínima de cada nível (% do volume)</label>
-                  <div className="opt-control-row">
-                    <input type="range" min="0" max="20" step="1" value={larguraMinima} onChange={e => setLarguraMinima(Number(e.target.value))} />
-                    <input className="opt-mini" type="number" min="0" max="25" step="1" value={larguraMinima} onChange={e => setLarguraMinima(Number(e.target.value))} />
-                  </div>
-                  <p className="opt-metodo-desc">Distância mínima entre curvas vizinhas em todos os meses. Sem ela, o NSGA-II tende a espremer os níveis intermediários.</p>
-                </div>
-              </>
+                <p className="opt-metodo-desc">{CRITERIOS.find(c => c.id === criterioEntrega)?.descricao}</p>
+              </div>
             )}
 
             <div>
@@ -1473,25 +1422,102 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
               <div className="opt-period-row">
                 <span className="opt-period-name">Início</span>
                 <div className="opt-period-fields">
-                  <select className="opt-month" value={mesIni} onChange={e => setMesIni(Number(e.target.value))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
-                  <input className="opt-year" type="number" min={bounds.anoMin} max={anoFim} value={anoIni} onChange={e => setAnoIni(Number(e.target.value))} />
+                  <select className="opt-month" aria-label="Mês inicial" value={mesIni} onChange={e => setMesIni(Number(e.target.value))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
+                  <input className="opt-year" aria-label="Ano inicial" type="number" min={bounds.anoMin} max={anoFim} value={anoIni} onChange={e => setAnoIni(Number(e.target.value))} />
                 </div>
               </div>
               <div className="opt-period-row">
                 <span className="opt-period-name">Fim</span>
                 <div className="opt-period-fields">
-                  <select className="opt-month" value={mesFim} onChange={e => setMesFim(Number(e.target.value))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
-                  <input className="opt-year" type="number" min={anoIni} max={bounds.anoMax} value={anoFim} onChange={e => setAnoFim(Number(e.target.value))} />
+                  <select className="opt-month" aria-label="Mês final" value={mesFim} onChange={e => setMesFim(Number(e.target.value))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
+                  <input className="opt-year" aria-label="Ano final" type="number" min={anoIni} max={bounds.anoMax} value={anoFim} onChange={e => setAnoFim(Number(e.target.value))} />
                 </div>
               </div>
             </div>
 
-            <div>
-              <label className="opt-label center">Mês inicial do ano hidrológico</label>
-              <select className="opt-month opt-hydro-select" value={ninicio} onChange={e => setNinicio(Number(e.target.value))}>
-                {MESES_NOMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-              </select>
-            </div>
+            <details className="opt-avancado">
+              <summary>Parâmetros avançados</summary>
+              <div className="opt-avancado-corpo">
+                <div>
+                  <label className="opt-label">Probabilidade de afluência</label>
+                  <div className="opt-control-row">
+                    <input type="range" aria-label="Probabilidade de afluência" min="0.05" max="0.95" step="0.05" value={prob} onChange={e => setProb(Number(e.target.value))} />
+                    <input className="opt-mini" aria-label="Valor da probabilidade de afluência" type="number" min="0" max="1" step="0.05" value={prob} onChange={e => setProb(Number(e.target.value))} />
+                  </div>
+                </div>
+                {metodo === 'pso' ? (
+                  <>
+                    <div>
+                      <label className="opt-label">Iterações PSO</label>
+                      <div className="opt-control-row">
+                        <input type="range" aria-label="Iterações PSO" min="10" max="500" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
+                        <input className="opt-mini" aria-label="Número de iterações PSO" type="number" min="10" step="10" value={iters} onChange={e => setIters(Number(e.target.value))} />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="opt-label">Limites das faixas (% do volume)</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Mín. (%)</span>
+                          <input type="number" min="5" max="85" step="1" value={nivelMinPct} onChange={e => setNivelMinPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Máx. (%)</span>
+                          <input type="number" min="15" max="98" step="1" value={nivelMaxPct} onChange={e => setNivelMaxPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Larg. mín.</span>
+                          <input type="number" min="0" max="25" step="1" value={larguraMinimaPso} onChange={e => setLarguraMinimaPso(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                        </label>
+                      </div>
+                      <p className="opt-metodo-desc">Intervalo de busca dos níveis meta (padrão 10% a 90%) e distância mínima opcional entre faixas vizinhas.</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="opt-label">População NSGA-II</label>
+                      <div className="opt-control-row">
+                        <input type="range" aria-label="População NSGA-II" min="20" max="400" step="10" value={populacao} onChange={e => setPopulacao(Number(e.target.value))} />
+                        <input className="opt-mini" aria-label="Tamanho da população NSGA-II" type="number" min="20" max="400" step="10" value={populacao} onChange={e => setPopulacao(Number(e.target.value))} />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="opt-label">Gerações NSGA-II</label>
+                      <div className="opt-control-row">
+                        <input type="range" aria-label="Gerações NSGA-II" min="5" max="500" step="5" value={geracoes} onChange={e => setGeracoes(Number(e.target.value))} />
+                        <input className="opt-mini" aria-label="Número de gerações NSGA-II" type="number" min="5" max="500" step="5" value={geracoes} onChange={e => setGeracoes(Number(e.target.value))} />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="opt-label">Limites das faixas (% do volume)</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Limite mínimo (%)</span>
+                          <input type="number" min="5" max="85" step="1" value={nivelMinPct} onChange={e => setNivelMinPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Limite máximo (%)</span>
+                          <input type="number" min="15" max="98" step="1" value={nivelMaxPct} onChange={e => setNivelMaxPct(Number(e.target.value))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                        </label>
+                      </div>
+                      <label className="opt-label">Largura mínima de cada nível (% do volume)</label>
+                      <div className="opt-control-row">
+                        <input type="range" aria-label="Largura mínima de cada nível" min="0" max="20" step="1" value={larguraMinima} onChange={e => setLarguraMinima(Number(e.target.value))} />
+                        <input className="opt-mini" aria-label="Valor da largura mínima" type="number" min="0" max="25" step="1" value={larguraMinima} onChange={e => setLarguraMinima(Number(e.target.value))} />
+                      </div>
+                      <p className="opt-metodo-desc">Distância mínima entre curvas vizinhas em todos os meses. Sem ela, o NSGA-II tende a espremer os níveis intermediários.</p>
+                    </div>
+                  </>
+                )}
+                <div>
+                  <label className="opt-label center">Mês inicial do ano hidrológico</label>
+                  <select className="opt-month opt-hydro-select" aria-label="Mês inicial do ano hidrológico" value={ninicio} onChange={e => setNinicio(Number(e.target.value))}>
+                    {MESES_NOMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                  </select>
+                </div>
+              </div>
+            </details>
 
             <div>
               <label className="opt-label center">Níveis de operação</label>
@@ -1528,27 +1554,28 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
 
           <div className="opt-tabbar">
             {scenarios.map(s => (
-              <button
-                key={s.id}
-                className={`opt-tab ${s.id === activeScenarioId ? 'active' : ''}`}
-                type="button"
-                onClick={() => { setActiveScenarioId(s.id); setZoomDomain(null) }}
-              >
-                {s.name}
+              <div key={s.id} className={`opt-tab-wrap ${s.id === activeScenarioId ? 'active' : ''}`}>
+                <button
+                  className={`opt-tab ${s.id === activeScenarioId ? 'active' : ''}`}
+                  type="button"
+                  onClick={() => { setActiveScenarioId(s.id); setZoomDomain(null) }}
+                >
+                  {s.name}
+                </button>
                 {scenarios.length > 1 && (
-                  <span
+                  <button
                     className="opt-tab-close"
-                    role="button"
-                    tabIndex={0}
-                    onClick={e => { e.stopPropagation(); removeScenario(s.id) }}
+                    type="button"
+                    aria-label={`Remover ${s.name}`}
+                    onClick={() => removeScenario(s.id)}
                   >
-                    <X size={12} />
-                  </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
                 )}
-              </button>
+              </div>
             ))}
-            <button className="opt-tab-add" type="button" onClick={addScenario} title="Adicionar cenário">
-              <Plus size={15} />
+            <button className="opt-tab-add" type="button" onClick={addScenario} title="Adicionar cenário" aria-label="Adicionar cenário">
+              <Plus size={15} aria-hidden="true" />
             </button>
           </div>
 
@@ -1647,7 +1674,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
 
         <div className="cfg-conteudo">
           {msg && (
-            <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, background: msg.type === 'success' ? 'var(--teal-pale)' : 'var(--red-pale)', color: msg.type === 'success' ? 'var(--teal)' : 'var(--red)' }}>
+            <div role={msg.type === 'success' ? 'status' : 'alert'} aria-live="polite" style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, background: msg.type === 'success' ? 'var(--teal-pale)' : 'var(--red-pale)', color: msg.type === 'success' ? 'var(--teal)' : 'var(--red)' }}>
               {msg.type === 'success' ? '✓' : '×'} {msg.text}
             </div>
           )}
@@ -1661,8 +1688,8 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
 
           {loading && (
             <Card style={{ padding: 42, textAlign: 'center' }}>
-              <RefreshCw size={32} color="var(--orange)" className="opt-spin" style={{ marginBottom: 12 }} />
-              <div style={{ fontSize: 14, fontWeight: 900 }}>{metodo === 'nsga2' ? 'Construindo a fronteira de Pareto...' : 'Otimizando níveis meta...'}</div>
+              <RefreshCw size={32} color="var(--orange)" className="opt-spin" style={{ marginBottom: 12 }} aria-hidden="true" />
+              <div style={{ fontSize: 14, fontWeight: 900 }}>{metodo === 'nsga2' ? 'Construindo a fronteira de Pareto…' : 'Otimizando níveis meta…'}</div>
               <div style={{ margin: '14px auto 0', width: 'min(360px,100%)', height: 8, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
                 <div style={{ width: `${progress}%`, height: '100%', background: 'var(--orange)' }} />
               </div>
@@ -1684,6 +1711,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                       Sem níveis meta: <strong style={{ color: 'var(--text)' }}>{resultadoBruto.referencia_sem_racionamento.meses_falha} meses com falha</strong> ({num(resultadoBruto.referencia_sem_racionamento.garantia_percent)}% de garantia, {num(resultadoBruto.referencia_sem_racionamento.entregue_percent)}% da demanda entregue).
                     </div>
                   )}
+                  <div style={{ overflowX: 'auto' }}>
                   <table className="opt-perm-table">
                     <thead>
                       <tr>
@@ -1699,7 +1727,9 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                     <tbody>
                       {resListaResult.map((rItem, idx) => (
                         <tr key={rItem.nome} onClick={() => { setResVisualizadoIdx(idx); setZoomDomain(null) }} style={{ cursor: 'pointer', background: idx === idxResVis ? 'var(--orange-pale)' : 'transparent' }}>
-                          <td style={{ color: idx === idxResVis ? 'var(--orange-deep)' : 'var(--text)' }}>{rItem.nome}</td>
+                          <td style={{ color: idx === idxResVis ? 'var(--orange-deep)' : 'var(--text)' }}>
+                            <button type="button" onClick={() => { setResVisualizadoIdx(idx); setZoomDomain(null) }} style={{ background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>{rItem.nome}</button>
+                          </td>
                           <td>{num(rItem.capacidade_hm3, 2)}</td>
                           <td>{num(m3sToLps(rItem.demanda_m3s), 1)}</td>
                           <td>{rItem.meses_falha}</td>
@@ -1710,6 +1740,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </Card>
               )}
 
@@ -1819,8 +1850,9 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                 </Card>
               )}
 
-              <Card style={{ padding: 16, overflow: 'hidden' }}>
+              <Card style={{ padding: 16 }}>
                 <div className="opt-section-title">Valores das Curvas (% do Volume){isMultiResult ? ` — ${nomeVisualizado}` : ''}</div>
+                <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                   <thead>
                     <tr style={{ background: 'var(--bg)' }}>
@@ -1832,11 +1864,12 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                     {curvasParaFaixas(resultVisualizado, scenario, isMultiResult).map((f, i) => (
                       <tr key={f.Faixa}>
                         <td style={{ padding: 9, borderTop: '1px solid var(--border-light)', fontWeight: 900, color: coresAtivas[i + 1] || coresAtivas[0] }}>{f.Faixa}</td>
-                        {MESES.map(m => <td key={m} style={{ padding: 9, borderTop: '1px solid var(--border-light)', textAlign: 'center' }}>{f[m]}</td>)}
+                        {MESES.map(m => <td key={m} style={{ padding: 9, borderTop: '1px solid var(--border-light)', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>{f[m]}</td>)}
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                </div>
               </Card>
             </>
           )}

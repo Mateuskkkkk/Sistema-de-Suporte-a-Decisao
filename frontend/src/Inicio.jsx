@@ -49,9 +49,10 @@ ${cssEscuro('.ini-root.ini-dark')}
 .ini-pulso{fill:none;stroke:var(--orange-deep);stroke-width:2;opacity:.35;pointer-events:none}
 .ini-flut{position:absolute;background:var(--card);border:1.5px solid var(--border);border-radius:14px;box-shadow:var(--shadow);color:var(--text)}
 .ini-busca{left:16px;top:16px;width:min(420px,calc(100% - 92px));padding:11px 12px;z-index:5}
-.ini-campo{display:flex;align-items:center;gap:8px;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--card)}
+.ini-campo{display:flex;align-items:center;gap:8px;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--card);transition:border-color .15s,box-shadow .15s}
+.ini-campo:focus-within{border-color:var(--orange);box-shadow:0 0 0 2px var(--orange-pale)}
 .ini-campo input{border:0;outline:0;background:transparent;color:var(--text);font:500 13px 'Fira Sans',sans-serif;width:100%}
-.ini-sug{margin-top:6px;max-height:240px;overflow:auto}
+.ini-sug{margin-top:6px;padding-bottom:6px;border-bottom:1px solid var(--border);max-height:240px;overflow:auto}
 .ini-sug button{display:flex;justify-content:space-between;width:100%;border:0;background:transparent;color:var(--text);text-align:left;padding:7px 8px;border-radius:7px;font:600 12px 'Fira Sans',sans-serif;cursor:pointer}
 .ini-sug button:hover{background:var(--orange-pale);color:var(--orange-deep)}
 .ini-sug small{color:var(--text-light);font-weight:500}
@@ -69,12 +70,13 @@ ${cssEscuro('.ini-root.ini-dark')}
 .ini-dica{right:16px;bottom:16px;padding:8px 12px;font-size:11.5px;color:var(--text-light);z-index:4}
 .ini-tooltip{position:absolute;pointer-events:none;background:#0f172a;color:#fff;font-size:12px;padding:6px 9px;border-radius:8px;white-space:nowrap;z-index:6}
 .ini-tooltip small{color:#cbd5e1}
-.ini-card{width:380px;max-width:calc(100% - 32px);padding:16px 16px 14px;z-index:7;max-height:calc(100% - 32px);overflow:auto}
+.ini-card{width:380px;max-width:calc(100% - 32px);padding:16px 16px 14px;z-index:7;max-height:calc(100% - 32px);overflow:auto;overscroll-behavior:contain}
 /* painel do açude fixo à direita do mapa; os controles do mapa abrem espaço para ele */
-@media (min-width:761px){.ini-card{left:auto!important;top:16px!important;right:16px;bottom:16px;width:400px;max-height:none;padding:20px 20px 16px;border-radius:12px;animation:iniPainel .18s cubic-bezier(.2,.7,.3,1) backwards}@keyframes iniPainel{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}.ini-root.com-painel .ini-zoom{right:432px}.ini-root.com-painel .ini-legenda,.ini-root.com-painel .ini-dica{right:432px}.ini-card h3{font-size:21px}.ini-dados{gap:8px}.ini-dados div{padding:9px 10px}}
+@media (min-width:761px){.ini-card{left:auto!important;top:16px!important;right:16px;bottom:auto;width:400px;max-height:calc(100% - 32px);padding:20px 20px 16px;border-radius:12px;animation:iniPainel .18s cubic-bezier(.2,.7,.3,1) backwards}@keyframes iniPainel{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}.ini-root.com-painel .ini-zoom{right:auto;left:16px;top:auto;bottom:16px}.ini-root.com-painel .ini-legenda,.ini-root.com-painel .ini-dica{right:432px}.ini-root.com-painel .ini-dica{max-width:calc(100% - 504px)}.ini-card h3{font-size:21px}.ini-dados{gap:8px}.ini-dados div{padding:9px 10px}}
 .ini-card h3{font-size:19px;margin:0;font-weight:800}
 .ini-card .local{font-size:12.5px;color:var(--text-light);margin-top:2px}
-.ini-fechar{border:0;background:transparent;color:var(--text-light);cursor:pointer;padding:2px;line-height:0}
+.ini-fechar{border:0;background:transparent;color:var(--text-light);cursor:pointer;min-width:32px;min-height:32px;border-radius:6px;display:inline-grid;place-items:center;padding:2px;line-height:0}
+.ini-fechar:hover{background:var(--bg);color:var(--text)}
 .ini-dados{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:12px 0 10px}
 .ini-dados div{background:var(--bg);border-radius:10px;padding:7px 9px}
 .ini-dados small{display:block;font-size:9.5px;color:var(--text-light);text-transform:uppercase;letter-spacing:.04em}
@@ -84,7 +86,7 @@ ${cssEscuro('.ini-root.ini-dark')}
 .ini-mini{border-top:1.5px solid var(--border);padding-top:9px;margin-bottom:10px}
 .ini-mini span{font-size:11px;color:var(--text-light)}
 .ini-mini text{font-size:8.5px;fill:var(--text-light);text-anchor:middle}
-.ini-btserie{display:flex;justify-content:space-between;align-items:center;width:100%;border:1.5px dashed var(--orange);background:var(--orange-pale);color:var(--orange-deep);border-radius:11px;padding:9px 11px;font:800 12.5px 'Fira Sans',sans-serif;cursor:pointer;margin-bottom:10px}
+.ini-btserie{display:flex;justify-content:space-between;align-items:center;width:100%;border:1.5px solid var(--orange);background:var(--orange-pale);color:var(--orange-deep);border-radius:11px;padding:9px 11px;font:800 12.5px 'Fira Sans',sans-serif;cursor:pointer;margin-bottom:10px}
 .ini-btserie small{color:var(--text-light);font-weight:600}
 .ini-acoes{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .ini-acao{display:flex;gap:9px;align-items:center;border:1.5px solid var(--border);border-radius:11px;padding:9px 10px;background:var(--card);color:var(--text);cursor:pointer;text-align:left;font-family:'Fira Sans',sans-serif}
@@ -94,7 +96,7 @@ ${cssEscuro('.ini-root.ini-dark')}
 .ini-acao.pri{background:linear-gradient(135deg,#0284c7,#075985);border-color:transparent;color:#fff}
 .ini-acao.pri small{color:#e0f2fe}.ini-acao.pri .ic{background:rgba(255,255,255,.22);color:#fff}
 .ini-veu{position:absolute;inset:0;background:rgba(15,23,42,.42);z-index:20;display:grid;place-items:center;padding:16px}
-.ini-modal{width:min(1320px,100%);max-height:100%;overflow:auto;background:var(--card);color:var(--text);border-radius:18px;padding:22px 24px;box-shadow:0 20px 60px rgba(15,23,42,.32)}
+.ini-modal{width:min(1320px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--text);border-radius:18px;padding:22px 24px;box-shadow:0 20px 60px rgba(15,23,42,.32)}
 .ini-modal h2{font-size:22px;margin:0}
 .ini-mbarra{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 12px}
 .ini-abas{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:11px;flex-wrap:wrap}
@@ -465,7 +467,7 @@ export default function Inicio({ apiUrl, darkMode = false, onAbrirModulo }) {
 
       <div className="ini-flut ini-busca">
         <div className="ini-campo">
-          <Search size={15} color="var(--text-light)" />
+          <Search size={15} color="var(--text-light)" aria-hidden="true" />
           <input value={busca} placeholder="Buscar açude ou município…" aria-label="Buscar açude ou município"
             onChange={e => { setBusca(e.target.value); setBuscaAberta(true) }} onFocus={() => setBuscaAberta(true)}
             onKeyDown={e => { if (e.key === 'Enter' && sugestoes[0]) { selecionar(sugestoes[0], true); setBuscaAberta(false) } }} />
@@ -499,7 +501,7 @@ export default function Inicio({ apiUrl, darkMode = false, onAbrirModulo }) {
         <div className="ini-leg"><span className="ini-bola" style={{ background: 'var(--teal)' }} /> Integra hidrossistema (Série/Paralelo)</div>
         <div className="ini-leg"><span className="ini-bola" style={{ background: 'transparent', border: '1.5px dashed var(--orange-deep)', boxShadow: 'none' }} /> Posição aproximada (sede municipal)</div>
         <div className="ini-leg" style={{ marginTop: 8 }}>
-          {[1, 50, 2000].map(c => <span key={c} className="ini-bola" style={{ width: raioBase(c) * 2, height: raioBase(c) * 2, background: 'var(--orange-pale)' }} />)}
+          {[1, 50, 2000].map(c => <span key={c} className="ini-bola" style={{ width: raioBase(c) * 2, height: raioBase(c) * 2, background: 'var(--orange-pale)', border: '1.5px solid var(--orange)', boxShadow: 'none' }} />)}
           <span>tamanho = capacidade</span>
         </div>
       </div>
@@ -527,14 +529,14 @@ export default function Inicio({ apiUrl, darkMode = false, onAbrirModulo }) {
               : det ? <GraficoEvaporacao valores={det.evaporacao_mm} /> : <div style={{ height: 70, display: 'grid', placeItems: 'center', fontSize: 12, color: 'var(--text-light)' }}>Carregando…</div>}
           </div>
           <button className="ini-btserie" disabled={!det} onClick={() => setMostrarSerie(true)}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><BarChart3 size={15} /> Ver série de afluências</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><BarChart3 size={15} aria-hidden="true" /> Ver série de afluências</span>
             <small>mensal, {anosSerie} →</small>
           </button>
           <div className="ini-acoes">
-            <button className="ini-acao pri" onClick={() => abrir('simulador')}><span className="ic"><IconeLinha size={15} /></span><span><b>Simular</b><small>balanço hídrico mês a mês</small></span></button>
-            <button className="ini-acao" onClick={() => abrir('otimizador')}><span className="ic"><Settings2 size={15} /></span><span><b>Otimizar</b><small>níveis meta</small></span></button>
-            <button className="ini-acao" onClick={() => abrir('vazoes')}><span className="ic"><ShieldCheck size={15} /></span><span><b>Vazões</b><small>de garantia</small></span></button>
-            <button className="ini-acao" onClick={() => abrir('previsao')}><span className="ic"><CloudRain size={15} /></span><span><b>Previsão</b><small>de vazões</small></span></button>
+            <button className="ini-acao pri" onClick={() => abrir('simulador')}><span className="ic" aria-hidden="true"><IconeLinha size={15} /></span><span><b>Simular</b><small>balanço hídrico</small></span></button>
+            <button className="ini-acao" onClick={() => abrir('otimizador')}><span className="ic" aria-hidden="true"><Settings2 size={15} /></span><span><b>Otimizar</b><small>níveis meta</small></span></button>
+            <button className="ini-acao" onClick={() => abrir('vazoes')}><span className="ic" aria-hidden="true"><ShieldCheck size={15} /></span><span><b>Vazões</b><small>de garantia</small></span></button>
+            <button className="ini-acao" onClick={() => abrir('previsao')}><span className="ic" aria-hidden="true"><CloudRain size={15} /></span><span><b>Previsão</b><small>de vazões</small></span></button>
           </div>
         </div>
       )}
@@ -544,7 +546,7 @@ export default function Inicio({ apiUrl, darkMode = false, onAbrirModulo }) {
       )}
 
       {erro && (
-        <div className="ini-flut ini-erro">
+        <div className="ini-flut ini-erro" role="alert">
           <b>Não foi possível carregar os açudes.</b>
           <div style={{ color: 'var(--text-light)', marginTop: 6 }}>{erro}</div>
         </div>

@@ -1,11 +1,11 @@
-﻿import { VARS_ESCURO } from './tema'
+﻿import { cssEscuro } from './tema'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer, ReferenceArea,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
 import {
-  Activity, BarChart3, BrainCircuit, Check, Download, RefreshCw, Search,
+  Activity, BarChart3, BrainCircuit, Check, Download, Droplets, RefreshCw, Search,
   SlidersHorizontal, TrendingUp, Waves,
 } from 'lucide-react'
 import * as XLSX from './utils/planilha'
@@ -366,13 +366,13 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
 
   return (
     <div className={`pv-root ${darkMode ? 'pv-dark' : ''}`} style={{ minHeight: '100vh' }}>
-      <style>{`.pv-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--serie-4:#9b2dca;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--blue-pale:#dde8f8;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}.pv-dark{${VARS_ESCURO}}.pv-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;align-items:start}.pv-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Fira Sans',sans-serif}.pv-btn:disabled{cursor:not-allowed;opacity:.55}.pv-primary{background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff}.pv-ghost{background:var(--card);color:var(--text-mid);border:1.5px solid var(--border)}.pv-tabbar{display:flex;gap:4px;background:var(--card);border:1.5px solid var(--border);border-radius:9px;padding:3px;width:fit-content}.pv-tab{border:0;border-radius:7px;background:transparent;color:var(--text-light);font:900 12px 'Fira Sans',sans-serif;padding:8px 13px;cursor:pointer}.pv-tab.on{background:var(--orange-pale);color:var(--orange-deep)}.pv-section{border-top:1.5px solid var(--border-light);padding-top:13px;margin-top:13px}.pv-model-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--border-light);padding:4px;border-radius:9px}.pv-model-option{border:0;border-radius:7px;padding:8px 6px;background:transparent;color:var(--text-light);font:900 11px 'Fira Sans',sans-serif;cursor:pointer}.pv-model-option.on{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 5px rgba(15,23,42,.12)}.pv-indicator-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}.pv-indicator{display:grid;grid-template-columns:18px minmax(0,1fr) 45px;gap:8px;align-items:center;width:100%;padding:8px;border:1.5px solid var(--border-light);border-radius:8px;background:var(--card);color:var(--text);text-align:left;cursor:pointer;font-family:'Fira Sans',sans-serif}.pv-indicator.on{border-color:var(--teal);background:var(--teal-pale)}.pv-check{width:16px;height:16px;border:1.5px solid var(--border);border-radius:4px;display:flex;align-items:center;justify-content:center;background:var(--card)}.pv-indicator.on .pv-check{background:var(--teal);border-color:var(--teal);color:#fff}.pv-importance-track{height:4px;border-radius:3px;background:var(--border-light);overflow:hidden;margin-top:4px}.pv-importance-fill{height:100%;background:var(--orange);border-radius:3px}.pv-table-wrap{max-height:430px;overflow:auto;border:1.5px solid var(--border);border-radius:var(--radius-sm)}.pv-table{width:100%;border-collapse:collapse;font-size:12px}.pv-table th{position:sticky;top:0;background:var(--card);color:var(--text-light);text-align:left;padding:8px;border-bottom:1.5px solid var(--border-light)}.pv-table td{padding:8px;border-bottom:1px solid var(--border-light)}@keyframes pv-spin{to{transform:rotate(360deg)}}.pv-spin{animation:pv-spin 1s linear infinite}@media(max-width:920px){.pv-layout{grid-template-columns:1fr}.pv-tabbar{width:100%}.pv-tab{flex:1}}`}</style>
+      <style>{`.pv-root{--grade:#dbe3ea;--card-2:#fff;--campo:#f8fafc;--serie-1:#264fa3;--serie-2:#e07b2a;--serie-3:#2a9d8f;--serie-4:#9b2dca;--bg:#f4f7fa;--orange:#0369a1;--orange-pale:#e0f2fe;--orange-deep:#075985;--teal:#2a9d8f;--teal-pale:#d4f5ef;--blue:#264fa3;--blue-pale:#dde8f8;--red:#d94040;--red-pale:#fde8e8;--text:#0f172a;--text-mid:#334155;--text-light:#5b6b7d;--border:#dbe3ea;--border-light:#edf1f5;--card:#fff;--shadow:0 2px 16px rgba(15,23,42,.10);--radius:14px;--radius-sm:9px;--radius-xs:6px;font-family:'Fira Sans',sans-serif;background:var(--bg);color:var(--text)}${cssEscuro('.pv-root.pv-dark')}.pv-dark .pv-primary{color:#082f49}.pv-table td{font-variant-numeric:tabular-nums}.pv-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:0;align-items:start}.pv-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:900;cursor:pointer;font-family:'Fira Sans',sans-serif}.pv-btn:disabled{cursor:not-allowed;opacity:.55}.pv-primary{background:linear-gradient(135deg,var(--orange),var(--orange-deep));color:#fff}.pv-ghost{background:var(--card);color:var(--text-mid);border:1.5px solid var(--border)}.pv-tabbar{display:flex;gap:4px;background:var(--card);border:1.5px solid var(--border);border-radius:9px;padding:3px;width:fit-content}.pv-tab{border:0;border-radius:7px;background:transparent;color:var(--text-light);font:900 12px 'Fira Sans',sans-serif;padding:8px 13px;cursor:pointer}.pv-tab.on{background:var(--orange-pale);color:var(--orange-deep)}.pv-section{border-top:1.5px solid var(--border-light);padding-top:13px;margin-top:13px}.pv-model-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--border-light);padding:4px;border-radius:9px}.pv-model-option{border:0;border-radius:7px;padding:8px 6px;background:transparent;color:var(--text-light);font:900 11px 'Fira Sans',sans-serif;cursor:pointer}.pv-model-option.on{background:var(--card);color:var(--orange-deep);box-shadow:0 1px 5px rgba(15,23,42,.12)}.pv-indicator-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}.pv-indicator{display:grid;grid-template-columns:18px minmax(0,1fr) 45px;gap:8px;align-items:center;width:100%;padding:8px;border:1.5px solid var(--border-light);border-radius:8px;background:var(--card);color:var(--text);text-align:left;cursor:pointer;font-family:'Fira Sans',sans-serif}.pv-indicator.on{border-color:var(--teal);background:var(--teal-pale)}.pv-check{width:16px;height:16px;border:1.5px solid var(--border);border-radius:4px;display:flex;align-items:center;justify-content:center;background:var(--card)}.pv-indicator.on .pv-check{background:var(--teal);border-color:var(--teal);color:#fff}.pv-importance-track{height:4px;border-radius:3px;background:var(--border-light);overflow:hidden;margin-top:4px}.pv-importance-fill{height:100%;background:var(--orange);border-radius:3px}.pv-table-wrap{max-height:430px;overflow:auto;border:1.5px solid var(--border);border-radius:var(--radius-sm)}.pv-table{width:100%;border-collapse:collapse;font-size:12px}.pv-table th{position:sticky;top:0;background:var(--card);color:var(--text-light);text-align:left;padding:8px;border-bottom:1.5px solid var(--border-light)}.pv-table td{padding:8px;border-bottom:1px solid var(--border-light)}@keyframes pv-spin{to{transform:rotate(360deg)}}.pv-spin{animation:pv-spin 1s linear infinite}@media(max-width:920px){.pv-layout{grid-template-columns:1fr}.pv-tabbar{width:100%}.pv-tab{flex:1}}`}</style>
 
       <div className="mod-topo" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Waves size={22} color="var(--orange)" />
-            <h2 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>{pageTitle}</h2>
+            {activeTab === 'qxx' ? <Droplets size={22} color="var(--orange)" aria-hidden="true" /> : <Waves size={22} color="var(--orange)" aria-hidden="true" />}
+            <h1 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>{pageTitle}</h1>
           </div>
           <p style={{ margin: '4px 0 0', color: 'var(--text-light)', fontSize: 11.5 }}>{pageSubtitle}</p>
         </div>
@@ -396,8 +396,8 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
           </div>
           <Field label="Reservatório">
             <div style={{ position: 'relative' }}>
-              <Search size={13} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />
-              <Control value={query} onChange={e => setQuery(e.target.value)} placeholder="Digite para buscar..." style={{ paddingLeft: 30 }} />
+              <Search size={13} aria-hidden="true" style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-light)' }} />
+              <Control value={query} onChange={e => setQuery(e.target.value)} placeholder="Digite para buscar…" style={{ paddingLeft: 30 }} />
               {query && filtrados.length > 0 && query !== reservatorio && (
                 <div style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: 'calc(100% + 4px)', maxHeight: 220, overflow: 'auto', background: 'var(--card)', border: '1.5px solid var(--border)', borderRadius: 'var(--radius-xs)', boxShadow: 'var(--shadow)', padding: 4 }}>
                   {filtrados.map(nome => (
@@ -417,17 +417,17 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
           </Field>
 
           <div className="pv-section">
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <Field label="Início">
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                  <Control as="select" value={periodo.mesInicial} onChange={e => setPeriodo(p => ({ ...p, mesInicial: e.target.value }))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Control>
-                  <Control type="number" value={periodo.anoInicial} onChange={e => setPeriodo(p => ({ ...p, anoInicial: e.target.value }))} />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <Control as="select" aria-label="Mês inicial" value={periodo.mesInicial} onChange={e => setPeriodo(p => ({ ...p, mesInicial: e.target.value }))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Control>
+                  <Control type="number" aria-label="Ano inicial" value={periodo.anoInicial} onChange={e => setPeriodo(p => ({ ...p, anoInicial: e.target.value }))} />
                 </div>
               </Field>
               <Field label="Fim">
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
-                  <Control as="select" value={periodo.mesFinal} onChange={e => setPeriodo(p => ({ ...p, mesFinal: e.target.value }))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Control>
-                  <Control type="number" value={periodo.anoFinal} onChange={e => setPeriodo(p => ({ ...p, anoFinal: e.target.value }))} />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <Control as="select" aria-label="Mês final" value={periodo.mesFinal} onChange={e => setPeriodo(p => ({ ...p, mesFinal: e.target.value }))}>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</Control>
+                  <Control type="number" aria-label="Ano final" value={periodo.anoFinal} onChange={e => setPeriodo(p => ({ ...p, anoFinal: e.target.value }))} />
                 </div>
               </Field>
             </div>
@@ -553,7 +553,7 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
             </div>
           )}
           {msg && (
-            <div style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 800, background: msg.type === 'success' ? 'var(--teal-pale)' : 'var(--red-pale)', color: msg.type === 'success' ? 'var(--teal)' : 'var(--red)' }}>
+            <div role={msg.type === 'success' ? 'status' : 'alert'} aria-live="polite" style={{ padding: '9px 13px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 800, background: msg.type === 'success' ? 'var(--teal-pale)' : 'var(--red-pale)', color: msg.type === 'success' ? 'var(--teal)' : 'var(--red)' }}>
               {msg.text}
             </div>
           )}

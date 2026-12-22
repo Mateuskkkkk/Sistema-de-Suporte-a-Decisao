@@ -65,4 +65,9 @@ export const CSS_CONFIG = `
 /* rodapé com o botão de executar: fica sempre visível na base do painel lateral */
 .cfg-rodape{position:sticky;bottom:0;z-index:3;margin:auto -18px 0;padding:12px 18px 16px;background:var(--card);border-top:1px solid var(--border);border-radius:0}
 .cfg-painel>*:has(+.cfg-rodape){margin-bottom:16px}
+.exp-wrap{position:relative;display:inline-flex}
+.exp-menu{position:absolute;right:0;top:calc(100% + 5px);min-width:190px;z-index:40;background:var(--card);border:1.5px solid var(--border);border-radius:10px;padding:5px;box-shadow:var(--shadow-lg,0 8px 28px rgba(15,23,42,.18));display:flex;flex-direction:column;gap:2px}
+.exp-item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--text);font-size:12px;font-weight:600;text-align:left;cursor:pointer;transition:background-color .14s,color .14s}
+.exp-item:hover:not(:disabled){background:var(--orange-pale);color:var(--orange)}
+.exp-item:disabled{opacity:.5;cursor:not-allowed}
 `
