@@ -42,6 +42,7 @@ class SimularPayload(BaseModel):
     seed: Optional[int] = None
     limite_colapso_deficit_percent: Optional[float] = None
     volume_minimo_hm3: float = 0.0
+    volume_minimo_percent: Optional[float] = None
     calendario_meses: str = "padrao_30"
 
 
@@ -743,7 +744,13 @@ def simular_generator(payload: SimularPayload):
         aflu, evap, cap_hm3, cav_vol, cav_area, anos_serie, meses_serie = carregar_dados_fisicos_com_datas(
             payload.reservatorio, payload.mes_inicio, payload.ano_inicio, payload.mes_fim, payload.ano_fim
         )
-        vol_min = float(payload.volume_minimo_hm3 or 0.0)
+        if payload.volume_minimo_percent is not None:
+            pct_vm = float(payload.volume_minimo_percent)
+            if not (0.0 <= pct_vm <= 100.0):
+                raise ValueError("O volume mínimo operacional (%) deve estar entre 0 e 100%.")
+            vol_min = float(cap_hm3) * pct_vm / 100.0
+        else:
+            vol_min = float(payload.volume_minimo_hm3 or 0.0)
         if not (0.0 <= vol_min <= cap_hm3 * (1.0 + 1e-9) + 1e-12):
             raise ValueError("O volume mínimo operacional deve estar entre 0 e a capacidade do reservatório.")
         if vol_min > float(np.max(cav_vol)) * (1.0 + 1e-6) + 1e-12:

@@ -551,11 +551,11 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const [atendTransfMulti, setAtendTransfMulti] = useState(100)
   const [divParcialMulti, setDivParcialMulti] = useState(false)
   const [multiItens, setMultiItens] = useState([
-    { nome: '', demandaM3s: 0.342, volInicialPct: 50, gatilhoPct: 30, volumeMinimoHm3: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
-    { nome: '', demandaM3s: 0.272, volInicialPct: 50, gatilhoPct: 0, volumeMinimoHm3: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
+    { nome: '', demandaM3s: 0.342, volInicialPct: 50, gatilhoPct: 30, volumeMinimoPct: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
+    { nome: '', demandaM3s: 0.272, volInicialPct: 50, gatilhoPct: 0, volumeMinimoPct: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
   ])
   const [calendarioMeses, setCalendarioMeses] = useState('padrao_30')
-  const [volumeMinimoUnico, setVolumeMinimoUnico] = useState(0)
+  const [volumeMinimoUnicoPct, setVolumeMinimoUnicoPct] = useState(0)
   const [limiteColapso, setLimiteColapso] = useState('')
   const [resVisualizadoIdx, setResVisualizadoIdx] = useState(0)
   const [reservatorio, setReservatorio] = useState('')
@@ -740,7 +740,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
       demandaM3s: 0.05,
       volInicialPct: 50,
       gatilhoPct: 0,
-      volumeMinimoHm3: 0,
+      volumeMinimoPct: 0,
       fracDurb: [...defsFaixas.fracDurb],
       garantiaReq: [...defsFaixas.garantiaReq],
     }])
@@ -893,7 +893,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
           demanda_m3s: Math.max(0, Number(it.demandaM3s) || 0),
           vol_inicial_percent: Math.min(100, Math.max(0, Number(it.volInicialPct) || 50)),
           gatilho_percent: Math.min(100, Math.max(0, Number(it.gatilhoPct) || 0)),
-          volume_minimo_hm3: Math.max(0, Number(it.volumeMinimoHm3) || 0),
+          volume_minimo_percent: Math.min(100, Math.max(0, Number(it.volumeMinimoPct) || 0)),
           frac_durb: (it.fracDurb?.length === scenarioSnapshot.quantidadeFaixas) ? it.fracDurb : defs.fracDurb,
           garantia_req: (it.garantiaReq?.length === scenarioSnapshot.quantidadeFaixas) ? it.garantiaReq : defs.garantiaReq,
         })),
@@ -934,7 +934,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
         nivel_min: nMin,
         nivel_max: nMax,
         calendario_meses: calendarioMeses,
-        volume_minimo_hm3: Math.max(0, Number(volumeMinimoUnico) || 0),
+        volume_minimo_percent: Math.min(100, Math.max(0, Number(volumeMinimoUnicoPct) || 0)),
         limite_colapso_deficit_percent: (limiteColapso === '' || limiteColapso === null) ? null : Number(limiteColapso),
       }
       const payload = usarPareto
@@ -1424,9 +1424,9 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                           </label>
                         </div>
                         <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Vol. mín. operacional (hm³)</span>
-                          <input type="number" min="0" step="0.5" value={it.volumeMinimoHm3 ?? 0}
-                            onChange={e => updateMultiItem(idx, { volumeMinimoHm3: Math.max(0, Number(e.target.value) || 0) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Vol. mín. operacional (%)</span>
+                          <input type="number" min="0" max="100" step="1" value={it.volumeMinimoPct ?? 0}
+                            onChange={e => updateMultiItem(idx, { volumeMinimoPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
                         </label>
                       </div>
                     ))}
@@ -1574,12 +1574,18 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                     <option value="civil_real">Calendário civil real (28/29/30/31 dias)</option>
                   </select>
                 </div>
-                {escopo === 'unico' && (
-                  <div>
-                    <label className="opt-label">Volume mínimo operacional (hm³)</label>
-                    <input type="number" min="0" step="0.5" value={volumeMinimoUnico} onChange={e => setVolumeMinimoUnico(Math.max(0, Number(e.target.value) || 0))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
-                  </div>
-                )}
+                {escopo === 'unico' && (() => {
+                  const infoUnico = resInfo.find(r => r.CORPO === reservatorio || String(r.COD) === String(reservatorio))
+                  const capUnico = Number(infoUnico?.capacidade_hm3 ?? infoUnico?.CAPACIDADE ?? 0)
+                  const vmPct = Math.min(100, Math.max(0, Number(volumeMinimoUnicoPct) || 0))
+                  return (
+                    <div>
+                      <label className="opt-label">Volume mínimo operacional (%)</label>
+                      <input type="number" min="0" max="100" step="1" value={volumeMinimoUnicoPct} onChange={e => setVolumeMinimoUnicoPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                      {capUnico > 0 && <p className="opt-metodo-desc">= {num((capUnico * vmPct) / 100, 2)} hm³ (capacidade: {num(capUnico, 2)} hm³)</p>}
+                    </div>
+                  )
+                })()}
                 <div>
                   <label className="opt-label">Limite de colapso (% déficit nominal)</label>
                   <input type="number" min="0" max="100" step="1" placeholder="Não definido" value={limiteColapso} onChange={e => setLimiteColapso(e.target.value)} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />

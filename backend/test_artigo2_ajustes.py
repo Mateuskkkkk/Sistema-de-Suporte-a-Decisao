@@ -455,6 +455,85 @@ class Item4VolumeMinimoOperacionalTests(unittest.TestCase):
         self.assertEqual(ev["status"], "sucesso", ev)
         self.assertAlmostEqual(ev["volume_minimo_hm3"], 3.0, places=6)
 
+    def test_volume_minimo_em_percentual(self):
+        cliente = TestClient(main.app)
+        mundau = next(r for r in main.listar_reservatorios() if r["CORPO"] == "Mundaú")
+        cap = float(mundau["capacidade_hm3"])
+
+        # Rejeita percentual fora de [0, 100]
+        r_inv = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": str(mundau["COD"]), "capacidade": cap,
+                "est_evap": str(mundau["Est. Evap."]),
+                "vol_inicial": cap * 0.5, "demanda": 0.25, "gatilho": 0.0,
+                "volume_minimo_percent": 110.0,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0,
+            "mes_inicial": "JAN", "ano_inicial": 2010, "mes_final": "DEZ", "ano_final": 2015,
+        })
+        self.assertEqual(r_inv.status_code, 422, r_inv.text)
+
+        # Simulador: 10% == cap * 0.1 hm³
+        r_pct = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": str(mundau["COD"]), "capacidade": cap,
+                "est_evap": str(mundau["Est. Evap."]),
+                "vol_inicial": cap * 0.5, "demanda": 0.25, "gatilho": 0.0,
+                "volume_minimo_percent": 10.0,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0,
+            "mes_inicial": "JAN", "ano_inicial": 1911, "mes_final": "DEZ", "ano_final": 2021,
+        }).json()
+        r_hm3 = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": str(mundau["COD"]), "capacidade": cap,
+                "est_evap": str(mundau["Est. Evap."]),
+                "vol_inicial": cap * 0.5, "demanda": 0.25, "gatilho": 0.0,
+                "volume_minimo_hm3": cap * 0.10,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0,
+            "mes_inicial": "JAN", "ano_inicial": 1911, "mes_final": "DEZ", "ano_final": 2021,
+        }).json()
+        self.assertAlmostEqual(r_pct["resultados"][0]["volume_minimo_hm3"], cap * 0.10, places=5)
+        self.assertEqual(
+            r_pct["resultados"][0]["indicadores"]["meses_falha"],
+            r_hm3["resultados"][0]["indicadores"]["meses_falha"],
+        )
+
+        # Permanência: 10% == cap * 0.1 hm³
+        p_pct = cliente.post("/api/vazoes/permanencia", json={
+            "reservatorio": "Mundaú", "vol_inicial_percent": 50.0, "volume_minimo_percent": 10.0,
+        }).json()
+        p_hm3 = cliente.post("/api/vazoes/permanencia", json={
+            "reservatorio": "Mundaú", "vol_inicial_percent": 50.0, "volume_minimo_hm3": cap * 0.10,
+        }).json()
+        self.assertAlmostEqual(p_pct["destaques"]["Q100"]["vazao_m3s"], p_hm3["destaques"]["Q100"]["vazao_m3s"], places=6)
+
+        # Pareto: 10%
+        ev_par = _ler_evento_final(cliente.post("/api/otimizador/pareto", json={
+            "reservatorio": "Mundaú", "durb_m3s": 0.25, "frac_durb": [1, 1, 0.8, 0.5],
+            "frac_dsup": [1, 0.8, 0.5, 0], "ninicio": 7, "seed": 1,
+            "populacao": 20, "geracoes": 5, "volume_minimo_percent": 10.0,
+        }))
+        self.assertEqual(ev_par["status"], "sucesso", ev_par)
+        self.assertAlmostEqual(ev_par["volume_minimo_percent_capacidade"], 10.0, places=3)
+
+        # Multi-reservatório PSO: 10% no receptor
+        ev_mp = _ler_evento_final(cliente.post("/api/otimizador/multi/simular", json={
+            "cenario_id": "vm-pct-multi", "modo": "Série", "vazao_conjunta_m3s": 0.5,
+            "atendimento_transferencia": 100.0,
+            "reservatorios": [
+                {"nome": "Quixeramobim", "demanda_m3s": 0.342, "vol_inicial_percent": 50.0, "gatilho_percent": 30.0, "volume_minimo_percent": 10.0},
+                {"nome": "Fogareiro", "demanda_m3s": 0.272, "vol_inicial_percent": 50.0, "gatilho_percent": 0.0, "volume_minimo_percent": 5.0},
+            ],
+            "prob": 0.25, "iters": 10, "ninicio": 7, "mes_inicio": 1, "ano_inicio": 1980,
+            "mes_fim": 12, "ano_fim": 2019, "frac_durb": [1.0, 0.9, 0.7, 0.5],
+            "garantia_req": [0.90, 0.95, 0.98, 1.0], "quantidade_faixas": 4,
+        }))
+        self.assertEqual(ev_mp["status"], "sucesso", ev_mp)
+        self.assertAlmostEqual(ev_mp["reservatorios"][0]["volume_minimo_percent_capacidade"], 10.0, places=3)
+        self.assertAlmostEqual(ev_mp["reservatorios"][1]["volume_minimo_percent_capacidade"], 5.0, places=3)
+
 
 class Item5CalendarioCivilTests(unittest.TestCase):
     def test_fatores_jan_fev_mar_ano_comum_e_bissexto(self):

@@ -275,9 +275,8 @@ function validarConfiguracao({ items, modo, mesIni, anoIni, mesFim, anoFim, cena
     if (!Number.isFinite(dem) || dem < 0) e.demanda = 'A demanda não pode ser negativa.'
     const gat = parseFloat(it.gatilho)
     if (modo !== 'Individual' && (!Number.isFinite(gat) || gat < 0 || gat > 100)) e.gatilho = 'Use um valor entre 0 e 100%.'
-    const vm = parseFloat(it.volumeMinimoHm3 ?? 0)
-    const cap = parseFloat(it.capacidade ?? 0)
-    if (!Number.isFinite(vm) || vm < 0 || (cap > 0 && vm > cap)) e.volumeMinimo = 'Use um valor entre 0 e a capacidade.'
+    const vmPct = parseFloat(it.volumeMinimoPct ?? 0)
+    if (!Number.isFinite(vmPct) || vmPct < 0 || vmPct > 100) e.volumeMinimo = 'Use um valor entre 0 e 100%.'
     return e
   })
   const geral = {}
@@ -1844,10 +1843,10 @@ function ResCard({ res, index, resList, estacoesEvap = [], onChange, onRemove, m
               </div>
             </div>
             <div style={{marginTop:8}}>
-              <div style={{fontSize:9.5,color:'var(--text-light)',marginBottom:2,fontWeight:600}}>Volume mínimo operacional (hm³)</div>
-              <FC type="number" min="0" max={res.capacidade||undefined} step="0.5" aria-label={`Volume mínimo operacional de ${res.nome||'reservatório'} (hm³)`} invalid={Boolean(erros.volumeMinimo)} value={res.volumeMinimoHm3??0} onChange={e=>{const v=parseFloat(e.target.value);onChange(index,{volumeMinimoHm3:Number.isFinite(v)?Math.max(0,v):0})}}/>
+              <div style={{fontSize:9.5,color:'var(--text-light)',marginBottom:2,fontWeight:600}}>Volume mínimo operacional (%)</div>
+              <FC type="number" min="0" max="100" step="1" aria-label={`Volume mínimo operacional de ${res.nome||'reservatório'} (%)`} invalid={Boolean(erros.volumeMinimo)} value={res.volumeMinimoPct??0} onChange={e=>{const v=parseFloat(e.target.value);onChange(index,{volumeMinimoPct:Number.isFinite(v)?Math.max(0,Math.min(100,v)):0})}}/>
               <ErroCampo>{erros.volumeMinimo}</ErroCampo>
-              {res.capacidade>0&&<div style={{fontSize:9,color:'var(--text-light)',marginTop:2}}>= {(((parseFloat(res.volumeMinimoHm3)||0)/res.capacidade)*100).toFixed(1)}% da capacidade (impede retiradas abaixo deste limite)</div>}
+              {res.capacidade>0&&<div style={{fontSize:9,color:'var(--text-light)',marginTop:2}}>= {((res.capacidade*(parseFloat(res.volumeMinimoPct)||0))/100).toFixed(2)} hm³ (impede retiradas abaixo deste limite)</div>}
             </div>
           </details>
         </div>
@@ -2107,11 +2106,11 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
   )
 }
 
-const ITEM_VAZIO = {nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0.5,demanda:0.5,gatilho:30,volumeMinimoHm3:0,fonteComplementarLps:0,fonteComplementarModo:'falha'}
+const ITEM_VAZIO = {nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0.5,demanda:0.5,gatilho:30,volumeMinimoPct:0,fonteComplementarLps:0,fonteComplementarModo:'falha'}
 const TIPO_ARQUIVO_CONFIG = 'ssd-reservatorios-configuracao'
 
 function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizado, onSimulate, loading, onResChange, onReset, onPresetApply, appliedCurvas, acudeInicial, obterExtrasConfig, onAbrirConfig }) {
-  const [items,setItems]=useState([{nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0,demanda:0,gatilho:10,volumeMinimoHm3:0,fonteComplementarLps:0,fonteComplementarModo:'falha'}])
+  const [items,setItems]=useState([{nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0,demanda:0,gatilho:10,volumeMinimoPct:0,fonteComplementarLps:0,fonteComplementarModo:'falha'}])
   const [modo,setModo]=useState('Individual')
   const [modoLocked,setModoLocked]=useState(false)
   const [vazaoConj,setVazaoConj]=useState(0)
@@ -2269,7 +2268,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
         demanda:parseFloat(it.demanda1 ?? it.demanda)||0,
         demanda1:parseFloat(it.demanda1 ?? it.demanda)||0,
         gatilho:parseFloat(it.gatilho)||0,
-        volume_minimo_hm3:Math.max(0,parseFloat(it.volumeMinimoHm3)||0),
+        volume_minimo_percent:Math.max(0,Math.min(100,parseFloat(it.volumeMinimoPct)||0)),
+        volume_minimo_hm3:((parseFloat(it.capacidade)||0)*Math.max(0,Math.min(100,parseFloat(it.volumeMinimoPct)||0)))/100,
         fonte_complementar:lpsToM3s(it.fonteComplementarLps||0),
         fonte_complementar_modo:String(it.fonteComplementarModo||'falha'),
         ...(it.serie_personalizada ? {
@@ -2319,7 +2319,13 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
     try {
       const c = JSON.parse(await arquivo.text())
       if (c.tipo !== TIPO_ARQUIVO_CONFIG || !Array.isArray(c.items) || !c.items.length) throw new Error('o arquivo não é uma configuração do simulador.')
-      const itensValidos = c.items.map(it => ({ ...ITEM_VAZIO, ...it }))
+      const itensValidos = c.items.map(it => {
+        const merged = { ...ITEM_VAZIO, ...it }
+        if (it.volumeMinimoPct === undefined && (parseFloat(it.volumeMinimoHm3) || 0) > 0 && (parseFloat(it.capacidade) || 0) > 0) {
+          merged.volumeMinimoPct = +(((parseFloat(it.volumeMinimoHm3) || 0) / parseFloat(it.capacidade)) * 100).toFixed(2)
+        }
+        return merged
+      })
       setItems(itensValidos); onResChange&&onResChange(itensValidos)
       setModo(c.modo || 'Individual'); setModoLocked(Boolean(c.modoLocked))
       setPresetSel(c.presetSel || ''); setCenarioHidrossistema(c.cenarioHidrossistema || null)
@@ -2782,8 +2788,12 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         calendarioMeses: data.calendario_meses || payload.calendario_meses || 'padrao_30',
         limiteColapso: data.limite_colapso_deficit_percent ?? payload.limite_colapso_deficit_percent ?? null,
         volumesMinimosResumo: payload.reservatorios
-          .filter(r => (parseFloat(r.volume_minimo_hm3) || 0) > 0)
-          .map(r => `${r.nome}: ${Number(r.volume_minimo_hm3).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} hm³`)
+          .filter(r => (parseFloat(r.volume_minimo_hm3) || 0) > 0 || (parseFloat(r.volume_minimo_percent) || 0) > 0)
+          .map(r => {
+            const pct = r.volume_minimo_percent ?? (r.capacidade > 0 ? (100 * r.volume_minimo_hm3 / r.capacidade) : 0)
+            const hm3 = parseFloat(r.volume_minimo_hm3) || 0
+            return `${r.nome}: ${Number(pct).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (${hm3.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} hm³)`
+          })
           .join('; '),
         periodo: `${payload.mes_inicial}/${payload.ano_inicial}–${payload.mes_final}/${payload.ano_final}`,
         demandas: payload.reservatorios.map(r=>`${m3sToLps(r.demanda)} L/s`).join(', '),

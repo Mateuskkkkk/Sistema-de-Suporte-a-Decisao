@@ -74,6 +74,7 @@ class ReservatorioMultiItem(BaseModel):
     garantia_req: Optional[List[float]] = None
     limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
     volume_minimo_hm3: float = Field(0.0, ge=0.0)
+    volume_minimo_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
 
 
 class LimitesMultiPayload(BaseModel):
@@ -307,7 +308,10 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         cav_lens[r] = L
         cap_hm3[r] = fis["cap_hm3"]
         vol_ini_hm3[r] = fis["cap_hm3"] * (float(item.vol_inicial_percent) / 100.0)
-        vm_r = float(item.volume_minimo_hm3 or 0.0)
+        if item.volume_minimo_percent is not None:
+            vm_r = float(fis["cap_hm3"]) * float(item.volume_minimo_percent) / 100.0
+        else:
+            vm_r = float(item.volume_minimo_hm3 or 0.0)
         if not (0.0 <= vm_r <= fis["cap_hm3"] * (1.0 + 1e-9) + 1e-12):
             raise ValueError(f"O volume mínimo operacional de '{fis['nome']}' deve estar entre 0 e a capacidade.")
         if vm_r > float(np.max(fis["cav_vol"])) * (1.0 + 1e-6) + 1e-12:

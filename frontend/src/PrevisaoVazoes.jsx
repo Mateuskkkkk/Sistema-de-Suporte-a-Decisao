@@ -202,7 +202,7 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
   const [reservatorio, setReservatorio] = useState('')
   const [activeTab, setActiveTab] = useState(mode)
   const [periodo, setPeriodo] = useState({ mesInicial: 1, anoInicial: 1911, mesFinal: 12, anoFinal: 2021 })
-  const [qxx, setQxx] = useState({ volInicial: 100, volumeMinimoHm3: 0, calendarioMeses: 'padrao_30' })
+  const [qxx, setQxx] = useState({ volInicial: 100, volumeMinimoPct: 0, calendarioMeses: 'padrao_30' })
   const [knn, setKnn] = useState({
     modelo: 'knn',
     k: 5,
@@ -253,7 +253,7 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
       const data = await postJson(`${base}/api/vazoes/permanencia`, {
         ...payloadBase(),
         vol_inicial_percent: Number(qxx.volInicial),
-        volume_minimo_hm3: Math.max(0, Number(qxx.volumeMinimoHm3) || 0),
+        volume_minimo_percent: Math.min(100, Math.max(0, Number(qxx.volumeMinimoPct) || 0)),
         calendario_meses: qxx.calendarioMeses || 'padrao_30',
       })
       setPermanencia(data)
@@ -442,8 +442,8 @@ export default function PrevisaoVazoes({ apiUrl, acudeInicial, darkMode = false,
                   <Control type="number" min="0" max="100" step="1" value={qxx.volInicial} onChange={e => setQxx(prev => ({ ...prev, volInicial: e.target.value }))} />
                 </Field>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
-                  <Field label="Vol. mín. (hm³)">
-                    <Control type="number" min="0" step="0.5" value={qxx.volumeMinimoHm3} onChange={e => setQxx(prev => ({ ...prev, volumeMinimoHm3: e.target.value }))} />
+                  <Field label="Vol. mín. (%)">
+                    <Control type="number" min="0" max="100" step="1" value={qxx.volumeMinimoPct} onChange={e => setQxx(prev => ({ ...prev, volumeMinimoPct: e.target.value }))} />
                   </Field>
                   <Field label="Calendário">
                     <Control as="select" value={qxx.calendarioMeses} onChange={e => setQxx(prev => ({ ...prev, calendarioMeses: e.target.value }))}>

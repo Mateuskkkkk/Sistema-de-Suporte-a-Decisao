@@ -146,6 +146,7 @@ class Reservatorio(BaseModel):
     fonte_complementar: float = 0.0  # m³/s
     fonte_complementar_modo: str = "falha"
     volume_minimo_hm3: float = 0.0
+    volume_minimo_percent: Optional[float] = None
     limite_colapso_deficit_percent: Optional[float] = None
     serie_personalizada: Optional[List[dict]] = None
     cav_personalizada: Optional[List[dict]] = None
@@ -173,6 +174,11 @@ class Reservatorio(BaseModel):
             raise ValueError(f"{nome}: modo de fonte complementar inválido ({self.fonte_complementar_modo}).")
         if self.evaporacao_personalizada_mm is not None and len(self.evaporacao_personalizada_mm) != 12:
             raise ValueError(f"{nome}: a evaporação personalizada deve conter exatamente 12 valores mensais.")
+        if self.volume_minimo_percent is not None:
+            pct_vm = float(self.volume_minimo_percent)
+            if not (0.0 <= pct_vm <= 100.0):
+                raise ValueError(f"{nome}: o volume mínimo operacional (%) deve estar entre 0 e 100%.")
+            self.volume_minimo_hm3 = float(self.capacidade) * pct_vm / 100.0
         if self.volume_minimo_hm3 < 0:
             raise ValueError(f"{nome}: o volume mínimo operacional não pode ser negativo.")
         if self.volume_minimo_hm3 > self.capacidade * (1 + 1e-9) + 1e-12:
@@ -251,6 +257,7 @@ class VazoesBaseRequest(BaseModel):
 class PermanenciaRequest(VazoesBaseRequest):
     vol_inicial_percent: float = 100.0
     volume_minimo_hm3: float = 0.0
+    volume_minimo_percent: Optional[float] = None
     calendario_meses: str = "padrao_30"
 
 
@@ -1028,7 +1035,13 @@ def calcular_permanencias_api(req: PermanenciaRequest):
         raise HTTPException(status_code=422, detail=str(erro))
     df = carregar_serie_vazoes(req.reservatorio, req.mes_inicial, req.ano_inicial, req.mes_final, req.ano_final)
     params = carregar_parametros_regularizacao(req.reservatorio)
-    vol_min = float(req.volume_minimo_hm3 or 0.0)
+    if req.volume_minimo_percent is not None:
+        pct_vm = float(req.volume_minimo_percent)
+        if not (0.0 <= pct_vm <= 100.0):
+            raise HTTPException(status_code=422, detail="O volume mínimo operacional (%) deve estar entre 0 e 100%.")
+        vol_min = float(params["cap_hm3"]) * pct_vm / 100.0
+    else:
+        vol_min = float(req.volume_minimo_hm3 or 0.0)
     if not (0.0 <= vol_min <= params["cap_hm3"] * (1.0 + 1e-9) + 1e-12):
         raise HTTPException(status_code=400, detail="O volume mínimo operacional deve estar entre 0 e a capacidade do reservatório.")
     if vol_min > float(np.max(params["cav_vol"])) * (1.0 + 1e-6) + 1e-12:

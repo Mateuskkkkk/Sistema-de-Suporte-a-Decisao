@@ -93,6 +93,7 @@ class ParetoPayload(BaseModel):
     seed: Optional[int] = 1
     limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
     volume_minimo_hm3: float = Field(0.0, ge=0.0)
+    volume_minimo_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
     calendario_meses: str = "padrao_30"
 
 
@@ -332,7 +333,10 @@ def preparar_dados(payload: ParetoPayload):
         raise ValueError("Informe uma demanda maior que zero.")
     aflu, evap, cap_hm3, cav_vol, cav_area, anos_serie, meses = carregar_dados_fisicos_com_datas(
         payload.reservatorio, payload.mes_inicio, payload.ano_inicio, payload.mes_fim, payload.ano_fim)
-    vol_min = float(payload.volume_minimo_hm3 or 0.0)
+    if payload.volume_minimo_percent is not None:
+        vol_min = float(cap_hm3) * float(payload.volume_minimo_percent) / 100.0
+    else:
+        vol_min = float(payload.volume_minimo_hm3 or 0.0)
     if not (0.0 <= vol_min <= float(cap_hm3) * (1.0 + 1e-9) + 1e-12):
         raise ValueError("O volume mínimo operacional deve estar entre 0 e a capacidade do reservatório.")
     if vol_min > float(np.max(cav_vol)) * (1.0 + 1e-6) + 1e-12:
