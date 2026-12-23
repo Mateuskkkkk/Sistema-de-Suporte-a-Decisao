@@ -622,26 +622,71 @@ def simular_generator(payload: SimularPayload):
         sim_detalhada = np.where(np.isfinite(sim_detalhada), sim_detalhada, 0.0)
         meses_rotulo = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
         segundos_mes = 2.592
+        from simulador import TOLERANCIA_DEMANDA_HM3, TOLERANCIA_FALHA_HM3, calcular_metricas_demanda, indicadores_desempenho
+        n_sim = len(sim_detalhada)
+        dem_nom_total_m3s = float(payload.durb_m3s + payload.dsupl_m3s)
+        dem_nom_arr = np.full(n_sim, dem_nom_total_m3s, dtype=float)
+        dem_ap_arr = sim_detalhada[:, 3] / segundos_mes
+        dem_at_arr = sim_detalhada[:, 4] / segundos_mes
+        fatores_arr = np.full(n_sim, segundos_mes, dtype=float)
+        est_arr = sim_detalhada[:, 7].astype(int)
+        falha_arr = np.where((sim_detalhada[:, 3] > TOLERANCIA_DEMANDA_HM3) & (sim_detalhada[:, 4] + TOLERANCIA_FALHA_HM3 < sim_detalhada[:, 3]), "Sim", "Não").astype(object)
+        rac_arr = np.where(dem_nom_arr > 0, np.maximum(0.0, (1.0 - dem_ap_arr / np.where(dem_nom_arr > 0, dem_nom_arr, 1.0)) * 100.0), 0.0)
+        indicadores = indicadores_desempenho({
+            "falha": falha_arr,
+            "demanda_solicitada": dem_nom_arr,
+            "demanda_aplicada": dem_ap_arr,
+            "demanda_atendida": dem_at_arr,
+            "racionamento": rac_arr,
+            "fator_hm3_m3s": fatores_arr,
+            "escopo_demanda": "agregada",
+        })
+        indicadores_por_uso = {}
+        if payload.durb_m3s > 0.0 or payload.dsupl_m3s > 0.0:
+            frac_at_arr = np.where(dem_ap_arr > 0, np.minimum(1.0, dem_at_arr / np.where(dem_ap_arr > 0, dem_ap_arr, 1.0)), 1.0)
+            frac_durb_arr = np.asarray(payload.frac_durb, dtype=float)
+            frac_dsup_arr = np.asarray(payload.frac_dsup, dtype=float)
+            for uso_nome, d_uso, f_uso in [
+                ("demanda_urbana", float(payload.durb_m3s), frac_durb_arr),
+                ("demanda_suplementar", float(payload.dsupl_m3s), frac_dsup_arr),
+            ]:
+                if d_uso > 0.0:
+                    nom_u = np.full(n_sim, d_uso, dtype=float)
+                    ap_u = d_uso * f_uso[est_arr]
+                    at_u = ap_u * frac_at_arr
+                    m_u = calcular_metricas_demanda(nom_u, ap_u, at_u, fatores_arr, escopo_demanda=uso_nome)
+                    m_u["rateio_escassez"] = "proporcional_a_demanda_autorizada_do_estado"
+                    indicadores_por_uso[uso_nome] = m_u
+
         simulacao_historica = []
-        for i in range(len(sim_detalhada)):
+        for i in range(n_sim):
             mes_idx = (payload.mes_inicio - 1 + i) % 12
             ano_atual = payload.ano_inicio + ((payload.mes_inicio - 1 + i) // 12)
-            ret_sol_m3s = float(sim_detalhada[i, 3] / segundos_mes)
-            ret_ef_m3s = float(sim_detalhada[i, 4] / segundos_mes)
+            ret_sol_m3s = float(dem_ap_arr[i])
+            ret_ef_m3s = float(dem_at_arr[i])
+            dem_nom_m3s = float(dem_nom_arr[i])
             rac = 0.0 if ret_sol_m3s <= 0 else max(0.0, (1.0 - (ret_ef_m3s / ret_sol_m3s)) * 100.0)
-            estado_idx = int(sim_detalhada[i, 7])
+            estado_idx = int(est_arr[i])
             modo_operacao = faixas_nomes[estado_idx]
             simulacao_historica.append({
                 "Data": f"{meses_rotulo[mes_idx]}/{ano_atual}",
                 "Armazenamento Inicial": float(sim_detalhada[i, 0]),
                 "Afluências (hm³/mês)": float(aflu_hm3[i]),
                 "Evaporação (hm³)": float(sim_detalhada[i, 2]),
+                "Demanda Nominal (m³/s)": dem_nom_m3s,
                 "Demanda Solicitada (m³/s)": ret_sol_m3s,
+                "Demanda Aplicada (m³/s)": ret_sol_m3s,
                 "Demanda Atendida (m³/s)": ret_ef_m3s,
+                "Déficit Planejado (m³/s)": dem_nom_m3s - ret_sol_m3s,
+                "Déficit Não Planejado (m³/s)": ret_sol_m3s - ret_ef_m3s,
+                "Déficit Total (m³/s)": dem_nom_m3s - ret_ef_m3s,
+                "Déficit Planejado (hm³)": (dem_nom_m3s - ret_sol_m3s) * segundos_mes,
+                "Déficit Não Planejado (hm³)": (ret_sol_m3s - ret_ef_m3s) * segundos_mes,
+                "Déficit Total (hm³)": (dem_nom_m3s - ret_ef_m3s) * segundos_mes,
                 "Racionamento (%)": float(rac),
                 "Vertimento (hm³)": float(sim_detalhada[i, 5]),
                 "Armazenamento Final": float(sim_detalhada[i, 6]),
-                "Falha": "Sim" if (sim_detalhada[i, 3] > 1e-12 and sim_detalhada[i, 4] + 1e-9 < sim_detalhada[i, 3]) else "Não",
+                "Falha": str(falha_arr[i]),
                 "Modo Operação": modo_operacao,
             })
         
@@ -651,6 +696,8 @@ def simular_generator(payload: SimularPayload):
             "faixas_nomes": faixas_nomes,
             "niveis_meta": melhores_metas[::-1].tolist(), "garantias_obtidas": garantias_finais.tolist(),
             "matriz_curvas": curvas_finais[::-1].tolist(), "volumes_historicos": volumes_hist.tolist(),
+            "indicadores": indicadores,
+            "indicadores_por_uso": indicadores_por_uso,
             "simulacao_historica": simulacao_historica,
             "mes_inicio": payload.mes_inicio, "ano_inicio": payload.ano_inicio, "capacidade_hm3": cap_hm3
         }

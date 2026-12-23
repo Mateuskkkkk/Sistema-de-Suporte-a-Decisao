@@ -796,17 +796,25 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
             sim_rows = []
             for t in range(n_meses):
                 ano_t, mes_t = d["datas"][t]
+                dem_nom_t = float(saidas_harmonizadas[r]["demanda_solicitada"][t])
                 ret_sol = float(detalhes[r, t, 3] / HM3_POR_M3S)
                 ret_ef = float(detalhes[r, t, 4] / HM3_POR_M3S)
-                rac_pct = 0.0 if ret_sol <= 0 else max(0.0, (1.0 - ret_ef / ret_sol) * 100.0)
+                rac_pct = 0.0 if dem_nom_t <= 0 else max(0.0, (1.0 - ret_sol / dem_nom_t) * 100.0)
                 est_idx = int(detalhes[r, t, 7])
                 sim_rows.append({
                     "Data": f"{MESES_ROTULO[mes_t - 1]}/{ano_t}",
                     "Armazenamento Inicial": round(float(detalhes[r, t, 0]), 4),
                     "Afluências (hm³/mês)": round(float(detalhes[r, t, 1]), 4),
                     "Evaporação (hm³)": round(float(detalhes[r, t, 2]), 4),
-                    "Demanda Solicitada (m³/s)": ret_sol,
+                    "Demanda Solicitada (m³/s)": dem_nom_t,
+                    "Demanda Aplicada (m³/s)": ret_sol,
                     "Demanda Atendida (m³/s)": ret_ef,
+                    "Déficit Planejado (m³/s)": dem_nom_t - ret_sol,
+                    "Déficit Não Planejado (m³/s)": ret_sol - ret_ef,
+                    "Déficit Total (m³/s)": dem_nom_t - ret_ef,
+                    "Déficit Planejado (hm³)": (dem_nom_t - ret_sol) * HM3_POR_M3S,
+                    "Déficit Não Planejado (hm³)": (ret_sol - ret_ef) * HM3_POR_M3S,
+                    "Déficit Total (hm³)": (dem_nom_t - ret_ef) * HM3_POR_M3S,
                     "Racionamento (%)": round(rac_pct, 2),
                     "Vertimento (hm³)": round(float(detalhes[r, t, 5]), 4),
                     "Armazenamento Final": round(float(detalhes[r, t, 6]), 4),
@@ -819,6 +827,9 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         reservatorios_out.append(entry)
 
     vol_min_sys = min(r["volume_minimo_percent"] for r in reservatorios_out) if reservatorios_out else 0.0
+    def_plan_sys = round(sum(r["indicadores"]["deficit_planejado_hm3"] for r in reservatorios_out), 4)
+    def_nplan_sys = round(sum(r["indicadores"]["deficit_nao_planejado_hm3"] for r in reservatorios_out), 4)
+    def_tot_sys = round(sum(r["indicadores"]["deficit_total_hm3"] for r in reservatorios_out), 4)
 
     return {
         "meses_falha": int(falhas_sys),
@@ -836,6 +847,9 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         "entregue_percent": round(100.0 * entregue_sys / demanda_normal_total, 3) if demanda_normal_total > 0 else 0.0,
         "vazao_media_lps": round(1000.0 * entregue_sys / n_meses / HM3_POR_M3S, 2),
         "deficit_hm3": round(float(deficit_sys), 4),
+        "deficit_planejado_hm3": def_plan_sys,
+        "deficit_nao_planejado_hm3": def_nplan_sys,
+        "deficit_total_hm3": def_tot_sys,
         "meses_racionamento": int(rac_sys),
         "volume_minimo_percent": round(float(vol_min_sys), 2),
         "deficit_quadratico_percent": round(100.0 * float(np.sqrt(def_quad_sys / n_meses)), 4),

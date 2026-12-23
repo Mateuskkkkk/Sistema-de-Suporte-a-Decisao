@@ -228,5 +228,90 @@ class Item1HarmonizacaoFalhasTests(unittest.TestCase):
                 self.assertEqual(sis_otim["meses_falha_demanda_conjunta"], sis_sim["meses_falha_demanda_conjunta"])
 
 
+class Item2DeficitsERrvTests(unittest.TestCase):
+    def test_decomposicao_d100_a80_r70(self):
+        # D = 100 L/s, A = 80 L/s, R = 70 L/s
+        K_arr = np.array([K])
+        m = simulador.calcular_metricas_demanda([0.100], [0.080], [0.070], K_arr)
+        self.assertAlmostEqual(m["deficit_planejado_max_m3s"], 0.020, places=9)
+        self.assertAlmostEqual(m["deficit_nao_planejado_max_m3s"], 0.010, places=9)
+        self.assertAlmostEqual(m["deficit_total_max_m3s"], 0.030, places=9)
+        self.assertAlmostEqual(m["deficit_planejado_hm3"], 0.020 * K, places=6)
+        self.assertAlmostEqual(m["deficit_nao_planejado_hm3"], 0.010 * K, places=6)
+        self.assertAlmostEqual(m["deficit_total_hm3"], 0.030 * K, places=6)
+        self.assertAlmostEqual(m["atendimento_autorizada_percent"], 87.5, places=4)
+        self.assertAlmostEqual(m["atendimento_nominal_percent"], 70.0, places=4)
+        self.assertFalse(m["inconsistencia_autorizada_maior_nominal"])
+        self.assertFalse(m["inconsistencia_atendimento_maior_autorizada"])
+        self.assertEqual(m["rrv_cumprimento_regra"]["meses_falha"], 1)
+        self.assertEqual(m["rrv_servico_nominal"]["meses_falha"], 1)
+
+    def test_racionamento_cumprido_d100_a80_r80(self):
+        K_arr = np.array([K, K])
+        m = simulador.calcular_metricas_demanda([0.100, 0.100], [0.080, 0.080], [0.080, 0.080], K_arr)
+        self.assertEqual(m["rrv_cumprimento_regra"]["meses_falha"], 0)
+        self.assertEqual(m["rrv_cumprimento_regra"]["confiabilidade_percent"], 100.0)
+        self.assertTrue(m["rrv_cumprimento_regra"]["resiliencia_por_convencao"])
+        self.assertAlmostEqual(m["deficit_nao_planejado_hm3"], 0.0, places=9)
+        self.assertAlmostEqual(m["deficit_planejado_hm3"], 2 * 0.020 * K, places=6)
+        self.assertAlmostEqual(m["deficit_total_hm3"], 2 * 0.020 * K, places=6)
+        self.assertEqual(m["rrv_servico_nominal"]["meses_falha"], 2)
+        self.assertAlmostEqual(m["atendimento_nominal_percent"], 80.0, places=4)
+        self.assertAlmostEqual(m["atendimento_autorizada_percent"], 100.0, places=4)
+
+    def test_demanda_nula_e_sem_racionamento(self):
+        m_nula = simulador.calcular_metricas_demanda([0.0, 0.0], [0.0, 0.0], [0.0, 0.0], np.array([K, K]))
+        self.assertIsNone(m_nula["atendimento_nominal_percent"])
+        self.assertIsNone(m_nula["atendimento_autorizada_percent"])
+        self.assertIsNone(m_nula["rrv_cumprimento_regra"]["confiabilidade_percent"])
+        self.assertIsNone(m_nula["rrv_servico_nominal"]["confiabilidade_percent"])
+        self.assertEqual(m_nula["meses_com_demanda_nominal"], 0)
+
+        m_sem_rac = simulador.calcular_metricas_demanda([0.1, 0.1], [0.1, 0.1], [0.1, 0.05], np.array([K, K]))
+        self.assertAlmostEqual(m_sem_rac["deficit_planejado_hm3"], 0.0, places=9)
+        self.assertAlmostEqual(m_sem_rac["deficit_nao_planejado_hm3"], m_sem_rac["deficit_total_hm3"], places=9)
+        self.assertEqual(m_sem_rac["meses_racionamento_planejado"], 0)
+
+    def test_transferencia_serie_nao_vira_consumo_do_doador(self):
+        s_rec = _serie_sintetica("Receptor", [0.0, 0.0])
+        s_doa = _serie_sintetica("Doador", [0.0, 0.0])
+        p_rec = _param_sintetico("1", 10.0, 0.0, 0.0, gatilho=50.0)
+        p_doa = _param_sintetico("2", 20.0, 20.0, 0.0)  # só transfere, sem demanda própria
+        saidas = simulador.simular_sistema_n([s_rec, s_doa], [p_rec, p_doa], "Série", 1.0)
+        ind_doa = simulador.indicadores_desempenho(saidas[1])
+        self.assertGreater(float(saidas[1]["transferencia_enviada"].sum()), 0.0)
+        self.assertEqual(ind_doa["volume_atendido_hm3"], 0.0)
+        self.assertEqual(ind_doa["deficit_total_hm3"], 0.0)
+        self.assertEqual(ind_doa["meses_com_demanda_nominal"], 0)
+
+    def test_otimizador_expoe_indicadores_por_uso(self):
+        cliente = TestClient(main.app)
+        resp = cliente.post(
+            "/api/otimizador/pareto",
+            json={
+                "reservatorio": "Mundaú",
+                "durb_m3s": 0.15,
+                "dsupl_m3s": 0.10,
+                "frac_durb": [1.0, 1.0, 0.8, 0.5],
+                "frac_dsup": [1.0, 0.8, 0.5, 0.0],
+                "ninicio": 7,
+                "populacao": 20,
+                "geracoes": 5,
+                "seed": 1,
+            },
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        res = _ler_evento_final(resp)
+        self.assertEqual(res["status"], "sucesso", res)
+        sol = res["solucoes"][0]
+        self.assertIn("demanda_urbana", sol["indicadores_por_uso"])
+        self.assertIn("demanda_suplementar", sol["indicadores_por_uso"])
+        self.assertAlmostEqual(
+            sol["deficit_planejado_hm3"] + sol["deficit_nao_planejado_hm3"],
+            sol["deficit_total_hm3"],
+            places=3,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

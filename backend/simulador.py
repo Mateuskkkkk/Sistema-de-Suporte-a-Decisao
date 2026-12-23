@@ -522,35 +522,186 @@ def simular_sistema_n(
 # ---------------------------------------------------------------------------
 # Indicadores de desempenho
 # ---------------------------------------------------------------------------
-def indicadores_desempenho(saida):
-    """Confiabilidade, resiliência e vulnerabilidade (Hashimoto et al., 1982).
-
-    - confiabilidade: fração dos meses sem falha;
-    - resiliência: probabilidade de o sistema sair da falha no mês seguinte,
-      isto é, número de recuperações dividido pelo número de meses em falha;
-    - vulnerabilidade: média, entre os eventos de falha, do maior déficit
-      relativo (déficit / demanda aplicada) de cada evento, em %.
-    """
-    falha = np.asarray(saida["falha"]) == "Sim"
-    n = len(falha)
-    aplicada = np.asarray(saida["demanda_aplicada"], dtype=float)
-    atendida = np.asarray(saida["demanda_atendida"], dtype=float)
-    solicitada = np.asarray(saida["demanda_solicitada"], dtype=float)
-    deficit = np.clip(aplicada - atendida, 0.0, None)
-    deficit_relativo = np.where(aplicada > 0, deficit / np.where(aplicada > 0, aplicada, 1.0), 0.0)
-
-    meses_falha = int(falha.sum())
+def _episodios(flag_bool):
+    """Retorna lista de intervalos (inicio, fim), duração máxima e recuperações."""
+    n = len(flag_bool)
     eventos = []
     inicio = None
     for t in range(n):
-        if falha[t] and inicio is None:
+        if flag_bool[t] and inicio is None:
             inicio = t
-        if inicio is not None and (not falha[t] or t == n - 1):
-            fim = t if falha[t] else t - 1
+        if inicio is not None and (not flag_bool[t] or t == n - 1):
+            fim = t if flag_bool[t] else t - 1
             eventos.append((inicio, fim))
             inicio = None
     recuperacoes = sum(1 for _, fim in eventos if fim < n - 1)
+    dur_max = max((b - a + 1 for a, b in eventos), default=0)
+    return eventos, dur_max, recuperacoes
 
+
+def _calcular_rrv(dem_hm3, def_hm3, falha_bool, base_nome):
+    """Indicadores RRV (Hashimoto et al., 1982) para uma base de demanda explícita."""
+    aplicavel = dem_hm3 > TOLERANCIA_DEMANDA_HM3
+    denominador = int(aplicavel.sum())
+    meses_falha = int((aplicavel & falha_bool).sum())
+    eventos, dur_max, recuperacoes = _episodios(aplicavel & falha_bool)
+
+    if denominador == 0:
+        return {
+            "base": base_nome,
+            "denominador_meses": 0,
+            "meses_falha": 0,
+            "eventos_falha": 0,
+            "duracao_maxima_meses": 0,
+            "confiabilidade_percent": None,
+            "resiliencia_percent": None,
+            "resiliencia_por_convencao": False,
+            "resiliencia_observacao": "Não aplicável (sem demanda no período).",
+            "vulnerabilidade_percent": None,
+        }
+
+    if meses_falha == 0:
+        return {
+            "base": base_nome,
+            "denominador_meses": denominador,
+            "meses_falha": 0,
+            "eventos_falha": 0,
+            "duracao_maxima_meses": 0,
+            "confiabilidade_percent": 100.0,
+            "resiliencia_percent": 100.0,
+            "resiliencia_por_convencao": True,
+            "resiliencia_observacao": "100% por convenção (ausência de falha; não representa recuperação observada).",
+            "vulnerabilidade_percent": 0.0,
+        }
+
+    def_pos = np.maximum(0.0, def_hm3)
+    def_rel = np.where(aplicavel, def_pos / np.where(aplicavel, dem_hm3, 1.0), 0.0)
+    vulnerabilidade = float(np.mean([def_rel[a:b + 1].max() for a, b in eventos])) * 100.0
+    resiliencia = (recuperacoes / meses_falha) * 100.0
+    return {
+        "base": base_nome,
+        "denominador_meses": denominador,
+        "meses_falha": meses_falha,
+        "eventos_falha": len(eventos),
+        "duracao_maxima_meses": dur_max,
+        "confiabilidade_percent": round((1.0 - meses_falha / denominador) * 100.0, 4),
+        "resiliencia_percent": round(resiliencia, 4),
+        "resiliencia_por_convencao": False,
+        "resiliencia_observacao": "Recuperações divididas pelo total de meses em falha.",
+        "vulnerabilidade_percent": round(vulnerabilidade, 4),
+    }
+
+
+def calcular_metricas_demanda(
+    nominal_m3s,
+    autorizada_m3s,
+    atendida_m3s,
+    fatores_t,
+    escopo_demanda="agregada",
+):
+    """Decompõe déficits (planejado, não planejado, total) e RRV por perspectiva."""
+    D = np.asarray(nominal_m3s, dtype=float)
+    A = np.asarray(autorizada_m3s, dtype=float)
+    R = np.asarray(atendida_m3s, dtype=float)
+    K = np.asarray(fatores_t, dtype=float)
+
+    def_plan_m3s = D - A
+    def_nplan_m3s = A - R
+    def_tot_m3s = D - R
+
+    D_hm3 = D * K
+    A_hm3 = A * K
+    R_hm3 = R * K
+    def_plan_hm3 = def_plan_m3s * K
+    def_nplan_hm3 = def_nplan_m3s * K
+    def_tot_hm3 = def_tot_m3s * K
+
+    incons_aut_maior_nom = bool(np.any(A_hm3 > D_hm3 + TOLERANCIA_FALHA_HM3))
+    incons_at_maior_aut = bool(np.any(R_hm3 > A_hm3 + TOLERANCIA_FALHA_HM3))
+    exc_aut_sobre_nom_hm3 = float(np.sum(np.maximum(0.0, A_hm3 - D_hm3)))
+    exc_at_sobre_aut_hm3 = float(np.sum(np.maximum(0.0, R_hm3 - A_hm3)))
+
+    # Totais algébricos preservam D - R = (D - A) + (A - R); positivos mostram apenas faltas
+    def_plan_pos_hm3 = np.maximum(0.0, def_plan_hm3)
+    def_nplan_pos_hm3 = np.maximum(0.0, def_nplan_hm3)
+    def_tot_pos_hm3 = np.maximum(0.0, def_tot_hm3)
+
+    aplicavel_nom = D_hm3 > TOLERANCIA_DEMANDA_HM3
+    aplicavel_aut = A_hm3 > TOLERANCIA_DEMANDA_HM3
+    falha_regra = aplicavel_aut & ((R_hm3 + TOLERANCIA_FALHA_HM3) < A_hm3)
+    falha_servico = aplicavel_nom & ((R_hm3 + TOLERANCIA_FALHA_HM3) < D_hm3)
+    rac_plan = aplicavel_nom & (def_plan_hm3 > TOLERANCIA_FALHA_HM3)
+
+    ev_rac, dur_rac, _ = _episodios(rac_plan)
+    rrv_regra = _calcular_rrv(A_hm3, def_nplan_hm3, falha_regra, "demanda_autorizada")
+    rrv_servico = _calcular_rrv(D_hm3, def_tot_hm3, falha_servico, "demanda_nominal")
+
+    vol_nom = float(D_hm3.sum())
+    vol_aut = float(A_hm3.sum())
+    vol_at = float(R_hm3.sum())
+
+    def_nplan_rel_pct = np.where(aplicavel_aut, np.maximum(0.0, def_nplan_hm3) / np.where(aplicavel_aut, A_hm3, 1.0) * 100.0, 0.0)
+    def_tot_rel_pct = np.where(aplicavel_nom, np.maximum(0.0, def_tot_hm3) / np.where(aplicavel_nom, D_hm3, 1.0) * 100.0, 0.0)
+
+    return {
+        "escopo_demanda": escopo_demanda,
+        "meses": len(D),
+        "meses_com_demanda_nominal": int(aplicavel_nom.sum()),
+        "meses_com_demanda_autorizada": int(aplicavel_aut.sum()),
+        "volume_demanda_nominal_hm3": round(vol_nom, 6),
+        "volume_demanda_autorizada_hm3": round(vol_aut, 6),
+        "volume_atendido_hm3": round(vol_at, 6),
+        "deficit_planejado_hm3": round(float(def_plan_pos_hm3.sum()), 6),
+        "deficit_nao_planejado_hm3": round(float(def_nplan_pos_hm3.sum()), 6),
+        "deficit_total_hm3": round(float(def_tot_pos_hm3.sum()), 6),
+        "deficit_planejado_saldo_hm3": round(float(def_plan_hm3.sum()), 6),
+        "deficit_nao_planejado_saldo_hm3": round(float(def_nplan_hm3.sum()), 6),
+        "deficit_total_saldo_hm3": round(float(def_tot_hm3.sum()), 6),
+        "deficit_planejado_max_m3s": round(float(np.max(np.maximum(0.0, def_plan_m3s))) if len(D) else 0.0, 6),
+        "deficit_nao_planejado_max_m3s": round(float(np.max(np.maximum(0.0, def_nplan_m3s))) if len(D) else 0.0, 6),
+        "deficit_total_max_m3s": round(float(np.max(np.maximum(0.0, def_tot_m3s))) if len(D) else 0.0, 6),
+        "deficit_nao_planejado_max_percent": round(float(def_nplan_rel_pct.max()), 4) if aplicavel_aut.any() else None,
+        "deficit_total_max_percent": round(float(def_tot_rel_pct.max()), 4) if aplicavel_nom.any() else None,
+        "atendimento_nominal_percent": round(100.0 * vol_at / vol_nom, 4) if vol_nom > TOLERANCIA_DEMANDA_HM3 else None,
+        "atendimento_autorizada_percent": round(100.0 * vol_at / vol_aut, 4) if vol_aut > TOLERANCIA_DEMANDA_HM3 else None,
+        "meses_racionamento_planejado": int(rac_plan.sum()),
+        "episodios_racionamento_planejado": len(ev_rac),
+        "duracao_maxima_racionamento_meses": dur_rac,
+        "inconsistencia_autorizada_maior_nominal": incons_aut_maior_nom,
+        "inconsistencia_atendimento_maior_autorizada": incons_at_maior_aut,
+        "excedente_autorizada_sobre_nominal_hm3": round(exc_aut_sobre_nom_hm3, 6),
+        "excedente_atendimento_sobre_autorizada_hm3": round(exc_at_sobre_aut_hm3, 6),
+        "rrv_cumprimento_regra": rrv_regra,
+        "rrv_servico_nominal": rrv_servico,
+    }
+
+
+def indicadores_desempenho(saida):
+    """Confiabilidade, resiliência e vulnerabilidade (Hashimoto et al., 1982).
+
+    Mantém os campos originais (referentes à demanda autorizada/aplicada após
+    racionamento) e adiciona a decomposição entre déficit planejado (D - A),
+    não planejado (A - R) e total (D - R), além do RRV de serviço frente à
+    demanda nominal (D).
+    """
+    n = len(saida["falha"])
+    fatores_t = np.asarray(saida.get("fator_hm3_m3s", np.full(n, HM3_POR_M3S, dtype=float)), dtype=float)
+    aplicada = np.asarray(saida["demanda_aplicada"], dtype=float)
+    atendida = np.asarray(saida["demanda_atendida"], dtype=float)
+    solicitada = np.asarray(saida["demanda_solicitada"], dtype=float)
+    racionamento = np.asarray(saida["racionamento"], dtype=float)
+    escopo = str(saida.get("escopo_demanda", "agregada"))
+
+    metricas = calcular_metricas_demanda(solicitada, aplicada, atendida, fatores_t, escopo_demanda=escopo)
+    rrv_regra = metricas["rrv_cumprimento_regra"]
+
+    # Preserva exatamente o cálculo legado para confiabilidade/resiliência/vulnerabilidade
+    # quando os meses são avaliados sobre o total do período (n).
+    falha = np.asarray(saida["falha"]) == "Sim"
+    deficit = np.clip(aplicada - atendida, 0.0, None)
+    deficit_relativo = np.where(aplicada > 0, deficit / np.where(aplicada > 0, aplicada, 1.0), 0.0)
+    meses_falha = int(falha.sum())
+    eventos, dur_max, recuperacoes = _episodios(falha)
     if meses_falha:
         resiliencia = recuperacoes / meses_falha
         vulnerabilidade = float(np.mean([deficit_relativo[a:b + 1].max() for a, b in eventos])) * 100.0
@@ -558,23 +709,24 @@ def indicadores_desempenho(saida):
         resiliencia = 1.0
         vulnerabilidade = 0.0
 
-    total_aplicada = float(aplicada.sum())
-    total_solicitada = float(solicitada.sum())
-    total_atendida = float(atendida.sum())
+    fonte_arr = np.asarray(saida.get("fonte_complementar", np.zeros(n)), dtype=float)
     return {
         "meses": n,
         "meses_falha": meses_falha,
-        "confiabilidade_percent": round((1.0 - meses_falha / n) * 100.0, 4) if n else 100.0,
-        "resiliencia_percent": round(resiliencia * 100.0, 4),
-        "vulnerabilidade_percent": round(vulnerabilidade, 4),
+        "confiabilidade_percent": round((1.0 - meses_falha / n) * 100.0, 4) if n else None,
+        "resiliencia_percent": round(resiliencia * 100.0, 4) if n else None,
+        "resiliencia_por_convencao": bool(meses_falha == 0 and n > 0),
+        "resiliencia_observacao": rrv_regra["resiliencia_observacao"],
+        "vulnerabilidade_percent": round(vulnerabilidade, 4) if n else None,
         "eventos_falha": len(eventos),
-        "duracao_maxima_falha_meses": max((b - a + 1 for a, b in eventos), default=0),
-        "deficit_acumulado_hm3": round(float(deficit.sum()) * HM3_POR_M3S, 6),
-        "atendimento_demanda_aplicada_percent": round(100.0 * total_atendida / total_aplicada, 4) if total_aplicada > 0 else 100.0,
-        "atendimento_demanda_solicitada_percent": round(100.0 * total_atendida / total_solicitada, 4) if total_solicitada > 0 else 100.0,
-        "meses_racionamento": int((np.asarray(saida["racionamento"], dtype=float) > 0).sum()),
-        "fonte_complementar_total_hm3": round(float(np.asarray(saida.get("fonte_complementar", np.zeros(n)), dtype=float).sum()) * HM3_POR_M3S, 6),
-        "meses_fonte_complementar": int((np.asarray(saida.get("fonte_complementar", np.zeros(n)), dtype=float) > 1e-12).sum()),
+        "duracao_maxima_falha_meses": dur_max,
+        "deficit_acumulado_hm3": metricas["deficit_nao_planejado_hm3"],
+        "atendimento_demanda_aplicada_percent": metricas["atendimento_autorizada_percent"],
+        "atendimento_demanda_solicitada_percent": metricas["atendimento_nominal_percent"],
+        "meses_racionamento": int((racionamento > 0).sum()),
+        "fonte_complementar_total_hm3": round(float(np.sum(fonte_arr * fatores_t)), 6),
+        "meses_fonte_complementar": int((fonte_arr > 1e-12).sum()),
+        **metricas,
     }
 
 
@@ -655,6 +807,9 @@ def indicadores_sistema(saidas, modo):
         indice_resp = np.where(responsavel.any(axis=0), responsavel.argmax(axis=0), -1)
         vol_sol_conj = float(sol_hm3.sum())
         vol_at_conj = float(at_hm3.sum())
+        metricas_conj = calcular_metricas_demanda(
+            solicitada, aplicada_total, atendida, fatores_t, escopo_demanda="demanda_conjunta"
+        )
         resultado.update({
             "denominador_meses_demanda_conjunta": denom_conj,
             "denominador_meses_demanda_conjunta_aplicada": denom_conj_ap,
@@ -665,6 +820,7 @@ def indicadores_sistema(saidas, modo):
             "atendimento_demanda_conjunta_percent": (
                 round(100.0 * vol_at_conj / vol_sol_conj, 4) if vol_sol_conj > 0 else None
             ),
+            "indicadores_demanda_conjunta": metricas_conj,
             "meses_por_unidade_responsavel": [int((indice_resp == i).sum()) for i in range(len(saidas))],
             "mudancas_de_responsavel": int((np.diff(indice_resp) != 0).sum()) if n > 1 else 0,
             "meses_divisao_parcial": int((responsavel.sum(axis=0) > 1).sum()),

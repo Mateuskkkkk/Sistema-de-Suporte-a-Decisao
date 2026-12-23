@@ -785,7 +785,16 @@ def carregar_regras_simulador(conexao, reservatorio, usar_niveis_meta):
 
 def montar_registros_simulador(serie, saida, modo_id):
     registros = []
+    n = len(serie["datas"])
+    fatores_t = np.asarray(saida.get("fator_hm3_m3s", np.full(n, HM3_POR_M3S, dtype=float)), dtype=float)
     for i, data in enumerate(serie["datas"]):
+        fator_i = float(fatores_t[i])
+        dem_nom = float(saida["demanda_solicitada"][i])
+        dem_ap = float(saida["demanda_aplicada"][i])
+        dem_at = float(saida["demanda_atendida"][i])
+        def_plan = dem_nom - dem_ap
+        def_nplan = dem_ap - dem_at
+        def_tot = dem_nom - dem_at
         registro = {
             "nome_reservatorio": serie["nome_reservatorio"],
             "Ano": int(serie["anos"][i]),
@@ -796,9 +805,15 @@ def montar_registros_simulador(serie, saida, modo_id):
             "Evaporação (m)": float(serie["evaporacao_mm"][i]),
             "Armazenamento Inicial": float(saida["armazenamento_inicial"][i]),
             "Armazenamento Final": float(saida["armazenamento_final"][i]),
-            "Demanda Solicitada (m³/s)": float(saida["demanda_solicitada"][i]),
-            "Demanda Aplicada (m³/s)": float(saida["demanda_aplicada"][i]),
-            "Demanda Atendida (m³/s)": float(saida["demanda_atendida"][i]),
+            "Demanda Solicitada (m³/s)": dem_nom,
+            "Demanda Aplicada (m³/s)": dem_ap,
+            "Demanda Atendida (m³/s)": dem_at,
+            "Déficit Planejado (m³/s)": def_plan,
+            "Déficit Não Planejado (m³/s)": def_nplan,
+            "Déficit Total (m³/s)": def_tot,
+            "Déficit Planejado (hm³)": def_plan * fator_i,
+            "Déficit Não Planejado (hm³)": def_nplan * fator_i,
+            "Déficit Total (hm³)": def_tot * fator_i,
             "Retirada Total (m³/s)": float(saida["retirada_total"][i]),
             "Racionamento (%)": float(saida["racionamento"][i]),
             "Transferência Recebida (m³/s)": float(saida["transferencia_recebida"][i]),
@@ -807,7 +822,7 @@ def montar_registros_simulador(serie, saida, modo_id):
             "Vertimento (hm³)": float(saida["vertimento_hm3"][i]),
             "Falha": saida["falha"][i],
             "Modo Operação": saida["modo_operacao"][i],
-            "Afluências (hm³/mês)": float(serie["vazoes_m3s"][i] * HM3_POR_M3S),
+            "Afluências (hm³/mês)": float(serie["vazoes_m3s"][i] * fator_i),
         }
         if modo_id == "paralelo":
             registro["Responsável Demanda Conjunta"] = "Sim" if saida["responsavel_conjunta"][i] else "Não"

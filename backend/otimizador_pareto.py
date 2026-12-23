@@ -42,7 +42,14 @@ from optimizer_engine import (
     dinamica_mensal_fast,
     engine_simulacao_temporal,
     nomes_faixas,
+    simular_serie_historica_detalhada_fast,
     simular_serie_historica_fast,
+)
+from simulador import (
+    TOLERANCIA_DEMANDA_HM3,
+    TOLERANCIA_FALHA_HM3,
+    calcular_metricas_demanda,
+    indicadores_desempenho,
 )
 
 router = APIRouter(prefix="/api/otimizador", tags=["otimizador"])
@@ -238,6 +245,10 @@ def preparar_dados(payload: ParetoPayload):
         "largura_minima": float(payload.largura_minima),
         "nivel_min": float(payload.nivel_min),
         "nivel_max": float(payload.nivel_max),
+        "durb_m3s": float(payload.durb_m3s),
+        "dsupl_m3s": float(payload.dsupl_m3s),
+        "frac_durb": np.asarray(payload.frac_durb, dtype=float),
+        "frac_dsup": np.asarray(payload.frac_dsup, dtype=float),
         "criterio_entrega": payload.criterio_entrega,
     }
 
@@ -249,7 +260,41 @@ def descrever_solucao(problema, x, nomes):
         nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"])
     garantias = engine_simulacao_temporal(nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"],
                                           d["cav_vol"], d["cav_area"], d["mes_inicio"])
+    det = simular_serie_historica_detalhada_fast(
+        nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"]
+    )
     n = len(d["aflu_hm3"])
+    fatores_arr = np.full(n, HM3_POR_M3S, dtype=float)
+    dem_nom_m3s = float(d["durb_m3s"] + d["dsupl_m3s"])
+    dem_nom_arr = np.full(n, dem_nom_m3s, dtype=float)
+    dem_ap_arr = det[:, 3] / HM3_POR_M3S
+    dem_at_arr = det[:, 4] / HM3_POR_M3S
+    est_arr = det[:, 7].astype(int)
+    falha_arr = np.where((det[:, 3] > TOLERANCIA_DEMANDA_HM3) & (det[:, 4] + TOLERANCIA_FALHA_HM3 < det[:, 3]), "Sim", "Não").astype(object)
+    rac_arr = np.where(dem_nom_arr > 0, np.maximum(0.0, (1.0 - dem_ap_arr / np.where(dem_nom_arr > 0, dem_nom_arr, 1.0)) * 100.0), 0.0)
+    ind = indicadores_desempenho({
+        "falha": falha_arr,
+        "demanda_solicitada": dem_nom_arr,
+        "demanda_aplicada": dem_ap_arr,
+        "demanda_atendida": dem_at_arr,
+        "racionamento": rac_arr,
+        "fator_hm3_m3s": fatores_arr,
+        "escopo_demanda": "agregada",
+    })
+    ind_por_uso = {}
+    frac_at_arr = np.where(dem_ap_arr > 0, np.minimum(1.0, dem_at_arr / np.where(dem_ap_arr > 0, dem_ap_arr, 1.0)), 1.0)
+    for uso_nome, d_uso, f_uso in [
+        ("demanda_urbana", float(d["durb_m3s"]), d["frac_durb"]),
+        ("demanda_suplementar", float(d["dsupl_m3s"]), d["frac_dsup"]),
+    ]:
+        if d_uso > 0.0:
+            m_u = calcular_metricas_demanda(
+                np.full(n, d_uso, dtype=float), d_uso * f_uso[est_arr], d_uso * f_uso[est_arr] * frac_at_arr,
+                fatores_arr, escopo_demanda=uso_nome,
+            )
+            m_u["rateio_escassez"] = "proporcional_a_demanda_autorizada_do_estado"
+            ind_por_uso[uso_nome] = m_u
+
     demanda_normal = d["ret_vec_hm3"][0] * n
     return {
         "niveis_meta": niveis[::-1].tolist(),
@@ -261,6 +306,11 @@ def descrever_solucao(problema, x, nomes):
         "entregue_percent": round(100.0 * entregue / demanda_normal, 3) if demanda_normal > 0 else 0.0,
         "vazao_media_lps": round(1000.0 * entregue / n / HM3_POR_M3S, 2),
         "deficit_hm3": round(float(deficit), 4),
+        "deficit_planejado_hm3": ind["deficit_planejado_hm3"],
+        "deficit_nao_planejado_hm3": ind["deficit_nao_planejado_hm3"],
+        "deficit_total_hm3": ind["deficit_total_hm3"],
+        "indicadores": ind,
+        "indicadores_por_uso": ind_por_uso,
         "meses_racionamento": int(racionamento),
         "volume_minimo_percent": round(100.0 * vol_min / d["cap_hm3"], 2),
         # raiz da média dos déficits relativos ao quadrado: o critério "gradual" em % da demanda
@@ -268,9 +318,7 @@ def descrever_solucao(problema, x, nomes):
         "objetivo_entrega": objetivo_entrega(d, entregue, deficit_quad),
         "garantias_obtidas": [float(g) for g in garantias],
         # volume ao fim de cada mês, para o gráfico da série histórica da solução escolhida
-        "volumes_historicos": np.round(simular_serie_historica_fast(
-            nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"],
-            d["mes_inicio"]), 3).tolist(),
+        "volumes_historicos": np.round(det[:, 6], 3).tolist(),
     }
 
 
