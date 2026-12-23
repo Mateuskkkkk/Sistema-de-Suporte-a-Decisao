@@ -111,7 +111,7 @@ def normalizar_modo_simulacao(modo: str) -> str:
 @njit(cache=CACHE_NUMBA)
 def _simular_individual_sem_regras_fast(
     aflu_hm3, evap_m, vol_ini, demanda_hm3, cap_hm3, cav_vol, cav_area,
-    fonte_cap_hm3, fonte_modo_id
+    fonte_cap_hm3, fonte_modo_id, vol_min=0.0
 ):
     """Caminho compilado para modo Individual sem regras de racionamento."""
     n = len(aflu_hm3)
@@ -134,7 +134,7 @@ def _simular_individual_sem_regras_fast(
         if dem_acude < 0.0:
             dem_acude = 0.0
         vol_fin, ret_acude, vert, evap = dinamica_mensal_fast(
-            vol, aflu_hm3[t], evap_m[t], dem_acude, 0.0, cap_hm3, cav_vol, cav_area
+            vol, aflu_hm3[t], evap_m[t], dem_acude, vol_min, cap_hm3, cav_vol, cav_area
         )
         extra = 0.0
         restante = fonte_cap_hm3 - alivio
@@ -214,6 +214,11 @@ def simular_sistema_n(
         })
 
     volumes_atuais = [float(p["vol_ini"]) for p in params]
+    vol_mins = [float(p.get("vol_min", 0.0) or 0.0) for p in params]
+    for idx_v, (p, vm) in enumerate(zip(params, vol_mins)):
+        cap_v = float(p["capacidade"])
+        if not (0.0 <= vm <= cap_v * (1.0 + 1e-9) + 1e-12):
+            raise ValueError(f"Reservatório {idx_v + 1}: o volume mínimo operacional deve estar entre 0 e a capacidade.")
     afluencias_hm3 = [serie["vazoes_m3s"] * HM3_POR_M3S for serie in series]
     evaporacoes_m = [serie["evaporacao_mm"] / 1000.0 for serie in series]
 
@@ -232,6 +237,7 @@ def simular_sistema_n(
                     afluencias_hm3[i], evaporacoes_m[i], float(p["vol_ini"]),
                     dem_nom * HM3_POR_M3S, float(p["capacidade"]),
                     p["cav_vol"], p["cav_area"], fonte_cap * HM3_POR_M3S, modo_int,
+                    vol_mins[i],
                 )
             )
             saida["armazenamento_inicial"] = arm_ini
@@ -345,11 +351,12 @@ def simular_sistema_n(
                     demanda_total_prox_hm3 = (dem_esp_prox + carga_conj_prox) * HM3_POR_M3S
 
                     if volumes_atuais[i] < vol_gatilho:
-                        if prev_volumes_pos_natureza[i + 1] >= demanda_total_prox_hm3:
+                        disp_prox_total_hm3 = max(0.0, prev_volumes_pos_natureza[i + 1] - vol_mins[i + 1])
+                        if disp_prox_total_hm3 >= demanda_total_prox_hm3:
                             alocacao_conjunta_bruta[i] = 0.0
                             alocacao_conjunta_bruta[i + 1] += carga_para_mover_bruta
                         elif divisao_parcial_paralelo and fator_prox > 0.0:
-                            disp_prox_hm3 = max(0.0, prev_volumes_pos_natureza[i + 1] - dem_esp_prox * HM3_POR_M3S)
+                            disp_prox_hm3 = max(0.0, disp_prox_total_hm3 - dem_esp_prox * HM3_POR_M3S)
                             if disp_prox_hm3 > 1e-12:
                                 movida = min(carga_para_mover_bruta, (disp_prox_hm3 / HM3_POR_M3S) / fator_prox)
                                 alocacao_conjunta_bruta[i] -= movida
@@ -357,11 +364,11 @@ def simular_sistema_n(
                     elif divisao_parcial_paralelo and fator_prox > 0.0:
                         fator_atual = 1.0 - racionamentos[i] / 100.0
                         dem_esp_i = responsabilidade_especifica[i] * fator_atual
-                        disp_i_hm3 = max(0.0, prev_volumes_pos_natureza[i] - dem_esp_i * HM3_POR_M3S)
+                        disp_i_hm3 = max(0.0, prev_volumes_pos_natureza[i] - vol_mins[i] - dem_esp_i * HM3_POR_M3S)
                         req_i_hm3 = carga_para_mover_bruta * fator_atual * HM3_POR_M3S
                         if req_i_hm3 > disp_i_hm3 + 1e-12 and fator_atual > 0.0:
                             deficit_bruto = (req_i_hm3 - disp_i_hm3) / (HM3_POR_M3S * fator_atual)
-                            disp_prox_hm3 = max(0.0, prev_volumes_pos_natureza[i + 1] - dem_esp_prox * HM3_POR_M3S)
+                            disp_prox_hm3 = max(0.0, prev_volumes_pos_natureza[i + 1] - vol_mins[i + 1] - dem_esp_prox * HM3_POR_M3S)
                             if disp_prox_hm3 > 1e-12:
                                 movida = min(deficit_bruto, (disp_prox_hm3 / HM3_POR_M3S) / fator_prox)
                                 alocacao_conjunta_bruta[i] -= movida
@@ -399,7 +406,8 @@ def simular_sistema_n(
                     )
                     fluxo_enviado_alvo = vazao_conjunta * fator_estado * atendimento_transferencia
                     volume_enviado_alvo = fluxo_enviado_alvo * HM3_POR_M3S
-                    volume_enviado = min(volume_enviado_alvo, max(prev_volumes_pos_natureza[idx_sender], 0.0))
+                    disp_sender_hm3 = max(prev_volumes_pos_natureza[idx_sender] - vol_mins[idx_sender], 0.0)
+                    volume_enviado = min(volume_enviado_alvo, disp_sender_hm3)
                     volume_recebido = volume_enviado
 
                     prev_volumes_pos_natureza[idx_receiver] += volume_recebido
@@ -417,7 +425,7 @@ def simular_sistema_n(
                     if prev_volumes_pos_natureza[idx_receiver] < vol_gatilho:
                         fluxo_transferencia = vazao_conjunta * atendimento_transferencia
                         vol_demanda_hm3 = fluxo_transferencia * HM3_POR_M3S
-                        disponivel_sender = prev_volumes_pos_natureza[idx_sender]
+                        disponivel_sender = max(prev_volumes_pos_natureza[idx_sender] - vol_mins[idx_sender], 0.0)
                         qtd_transferir_hm3 = min(vol_demanda_hm3, disponivel_sender)
                         prev_volumes_pos_natureza[idx_receiver] += qtd_transferir_hm3
                         prev_volumes_pos_natureza[idx_sender] -= qtd_transferir_hm3
@@ -472,7 +480,7 @@ def simular_sistema_n(
                 float(afluencias_hm3[i][t] + delta_transferencia_hm3 + vert_rec_hm3),
                 float(evaporacoes_m[i][t]),
                 float(demanda_acude_hm3),
-                0.0,
+                float(vol_mins[i]),
                 float(p["capacidade"]),
                 p["cav_vol"],
                 p["cav_area"],
@@ -925,20 +933,20 @@ def indicadores_sistema(saidas, modo, limite_colapso_deficit_percent=None):
 # Vazões de garantia (permanência)
 # ---------------------------------------------------------------------------
 @njit(cache=CACHE_NUMBA)
-def contar_falhas_demanda(demanda_hm3, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial):
+def contar_falhas_demanda(demanda_hm3, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial, vol_min=0.0):
     """Número de meses em que uma demanda constante não é integralmente atendida."""
     vol = vol_inicial
     falhas = 0
     for i in range(len(aflu_hm3)):
         vol, retirada_efetiva, _, _ = dinamica_mensal_fast(
-            vol, aflu_hm3[i], evap_m[i], demanda_hm3, 0.0, cap_hm3, cav_vol, cav_area
+            vol, aflu_hm3[i], evap_m[i], demanda_hm3, vol_min, cap_hm3, cav_vol, cav_area
         )
         if retirada_efetiva + 1e-7 < demanda_hm3:
             falhas += 1
     return falhas
 
 
-def garantia_demanda(demanda_m3s, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent):
+def garantia_demanda(demanda_m3s, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent, vol_min=0.0):
     if len(aflu_hm3) == 0:
         return 0.0, 0
     demanda_hm3 = max(0.0, float(demanda_m3s)) * 2.592
@@ -951,31 +959,32 @@ def garantia_demanda(demanda_m3s, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, 
         np.ascontiguousarray(cav_vol, dtype=np.float64),
         np.ascontiguousarray(cav_area, dtype=np.float64),
         float(vol),
+        float(vol_min),
     ))
     garantia = 1.0 - (falhas / len(aflu_hm3))
     return float(max(0.0, min(1.0, garantia))), falhas
 
 
-def buscar_vazao_por_garantia(garantia_alvo, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent):
+def buscar_vazao_por_garantia(garantia_alvo, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent, vol_min=0.0):
     """Maior demanda constante atendida com a garantia requerida (busca por bisseção)."""
     alvo = max(0.0, min(1.0, float(garantia_alvo)))
     high = max(0.001, float(np.nanmax(aflu_hm3 / 2.592)) + (float(cap_hm3) / 2.592))
 
-    garantia_high, _ = garantia_demanda(high, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent)
+    garantia_high, _ = garantia_demanda(high, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent, vol_min)
     expansoes = 0
     while garantia_high >= alvo and high < 1e5 and expansoes < 20:
         high *= 2.0
-        garantia_high, _ = garantia_demanda(high, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent)
+        garantia_high, _ = garantia_demanda(high, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent, vol_min)
         expansoes += 1
 
     low = 0.0
     for _ in range(28):
         mid = (low + high) / 2.0
-        garantia_mid, _ = garantia_demanda(mid, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent)
+        garantia_mid, _ = garantia_demanda(mid, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent, vol_min)
         if garantia_mid >= alvo:
             low = mid
         else:
             high = mid
 
-    garantia_final, falhas = garantia_demanda(low, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent)
+    garantia_final, falhas = garantia_demanda(low, aflu_hm3, evap_m, cap_hm3, cav_vol, cav_area, vol_inicial_percent, vol_min)
     return float(low), garantia_final, falhas

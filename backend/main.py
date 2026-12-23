@@ -142,6 +142,7 @@ class Reservatorio(BaseModel):
     # opções avançadas (desligadas por padrão)
     fonte_complementar: float = 0.0  # m³/s
     fonte_complementar_modo: str = "falha"
+    volume_minimo_hm3: float = 0.0
     limite_colapso_deficit_percent: Optional[float] = None
     serie_personalizada: Optional[List[dict]] = None
     cav_personalizada: Optional[List[dict]] = None
@@ -169,6 +170,10 @@ class Reservatorio(BaseModel):
             raise ValueError(f"{nome}: modo de fonte complementar inválido ({self.fonte_complementar_modo}).")
         if self.evaporacao_personalizada_mm is not None and len(self.evaporacao_personalizada_mm) != 12:
             raise ValueError(f"{nome}: a evaporação personalizada deve conter exatamente 12 valores mensais.")
+        if self.volume_minimo_hm3 < 0:
+            raise ValueError(f"{nome}: o volume mínimo operacional não pode ser negativo.")
+        if self.volume_minimo_hm3 > self.capacidade * (1 + 1e-9) + 1e-12:
+            raise ValueError(f"{nome}: o volume mínimo operacional não pode ser maior que a capacidade.")
         if self.limite_colapso_deficit_percent is not None and not (0.0 <= float(self.limite_colapso_deficit_percent) <= 100.0):
             raise ValueError(f"{nome}: o limite de colapso operacional deve estar entre 0 e 100%.")
         return self
@@ -237,6 +242,7 @@ class VazoesBaseRequest(BaseModel):
 
 class PermanenciaRequest(VazoesBaseRequest):
     vol_inicial_percent: float = 100.0
+    volume_minimo_hm3: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -862,6 +868,12 @@ def processar_simulacao_api(req: SimulacaoRequest):
                 cav_vol, cav_area = _cav_personalizada(reservatorio.cav_personalizada, reservatorio.capacidade)
             else:
                 cav_vol, cav_area = ler_cav(conexao, reservatorio.cod, reservatorio.capacidade)
+            vol_min_r = float(reservatorio.volume_minimo_hm3 or 0.0)
+            if vol_min_r > float(np.max(cav_vol)) * (1.0 + 1e-6) + 1e-12:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{reservatorio.nome}: o volume mínimo operacional excede o limite superior da curva CAV.",
+                )
             params.append({
                 "cod": str(reservatorio.cod),
                 "cav_vol": cav_vol,
@@ -874,6 +886,7 @@ def processar_simulacao_api(req: SimulacaoRequest):
                 ),
                 "capacidade": float(reservatorio.capacidade),
                 "vol_ini": float(reservatorio.vol_inicial),
+                "vol_min": vol_min_r,
                 "demanda_nominal": float(reservatorio.demanda),
                 "gatilho": float(reservatorio.gatilho),
                 "fonte_complementar": float(reservatorio.fonte_complementar),
@@ -903,6 +916,8 @@ def processar_simulacao_api(req: SimulacaoRequest):
         )
         resultados.append({
             "reservatorio": req.reservatorios[i].nome,
+            "volume_minimo_hm3": round(float(params[i]["vol_min"]), 6),
+            "volume_minimo_percent_capacidade": round(100.0 * float(params[i]["vol_min"]) / float(params[i]["capacidade"]), 4) if float(params[i]["capacidade"]) > 0 else 0.0,
             "dados": montar_registros_simulador(series[i], saidas[i], modo_id, limite_colapso_deficit_percent=lim_col_i),
             "indicadores": indicadores_desempenho(saidas[i], limite_colapso_deficit_percent=lim_col_i),
         })
@@ -990,6 +1005,11 @@ def vazao_para_hm3_mes(vazao_m3s: float) -> float:
 def calcular_permanencias_api(req: PermanenciaRequest):
     df = carregar_serie_vazoes(req.reservatorio, req.mes_inicial, req.ano_inicial, req.mes_final, req.ano_final)
     params = carregar_parametros_regularizacao(req.reservatorio)
+    vol_min = float(req.volume_minimo_hm3 or 0.0)
+    if not (0.0 <= vol_min <= params["cap_hm3"] * (1.0 + 1e-9) + 1e-12):
+        raise HTTPException(status_code=400, detail="O volume mínimo operacional deve estar entre 0 e a capacidade do reservatório.")
+    if vol_min > float(np.max(params["cav_vol"])) * (1.0 + 1e-6) + 1e-12:
+        raise HTTPException(status_code=400, detail="O volume mínimo operacional excede o limite superior da curva CAV.")
     valores_m3s = df["Vazão (m³/s)"].astype(float).to_numpy()
     aflu_hm3 = valores_m3s * 2.592
     evap_m = np.array([params["evap_mm"][int(m) - 1] / 1000.0 for m in df["mes_num"].astype(int).to_numpy()], dtype=float)
@@ -998,6 +1018,7 @@ def calcular_permanencias_api(req: PermanenciaRequest):
     for q in range(1, 101):
         vazao, garantia_obtida, falhas = buscar_vazao_por_garantia(
             q / 100.0, aflu_hm3, evap_m, params["cap_hm3"], params["cav_vol"], params["cav_area"], req.vol_inicial_percent,
+            vol_min=vol_min,
         )
         resultados.append({
             "referencia": f"Q{q}",
@@ -1023,6 +1044,8 @@ def calcular_permanencias_api(req: PermanenciaRequest):
             "meses": int(len(df)),
         },
         "volume_inicial_percent": req.vol_inicial_percent,
+        "volume_minimo_hm3": round(vol_min, 6),
+        "volume_minimo_percent_capacidade": round(100.0 * vol_min / params["cap_hm3"], 4) if params["cap_hm3"] > 0 else 0.0,
         "capacidade_hm3": round(float(params["cap_hm3"]), 6),
         "vazao_plena": destaques.get("Q100"),
         "destaques": destaques,

@@ -377,6 +377,7 @@ def simular_com_previsao(req: SimularPrevisaoRequest):
                 ),
                 "capacidade": float(r.capacidade),
                 "vol_ini": float(r.vol_inicial),
+                "vol_min": float(r.volume_minimo_hm3),
                 "demanda_nominal": float(r.demanda),
                 "gatilho": float(r.gatilho),
             })

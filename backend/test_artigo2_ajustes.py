@@ -368,5 +368,93 @@ class Item3ColapsoOperacionalTests(unittest.TestCase):
         self.assertTrue(ev_com["solucoes"][0]["indicadores"]["colapso_operacional"]["definido"])
 
 
+class Item4VolumeMinimoOperacionalTests(unittest.TestCase):
+    def test_vol_ini_igual_vol_min_sem_aflu_sem_evap(self):
+        s = _serie_sintetica("A", [0.0])
+        p = _param_sintetico("1", 20.0, 10.0, 1.0, area_const=0.0, vol_min=10.0)
+        saida = simulador.simular_sistema_n([s], [p], "Individual", 0.0)[0]
+        self.assertAlmostEqual(float(saida["demanda_atendida"][0]), 0.0, places=12)
+        self.assertAlmostEqual(float(saida["armazenamento_final"][0]), 10.0, places=12)
+        self.assertEqual(saida["falha"][0], "Sim")
+        ind = simulador.indicadores_desempenho(saida)
+        self.assertAlmostEqual(ind["deficit_nao_planejado_hm3"], K, places=6)
+
+    def test_evaporacao_pode_reduzir_volume_abaixo_do_minimo_sem_criar_agua(self):
+        # Área constante = 1 km², evaporação = 1000 mm = 1 m => evap = 1 hm³
+        s = _serie_sintetica("A", [0.0], evap_mm=[1000.0])
+        p = _param_sintetico("1", 20.0, 10.0, 1.0, area_const=1.0, vol_min=10.0)
+        saida = simulador.simular_sistema_n([s], [p], "Individual", 0.0)[0]
+        self.assertAlmostEqual(float(saida["demanda_atendida"][0]), 0.0, places=12)
+        self.assertAlmostEqual(float(saida["evaporacao_hm3"][0]), 1.0, places=12)
+        self.assertAlmostEqual(float(saida["armazenamento_final"][0]), 9.0, places=12)
+        residuo = float(saida["armazenamento_final"][0]) - (10.0 + 0.0 - 0.0 - 1.0 - 0.0)
+        self.assertAlmostEqual(residuo, 0.0, places=12)
+
+    def test_vol_ini_abaixo_do_minimo_impede_retirada(self):
+        s = _serie_sintetica("A", [0.0])
+        p = _param_sintetico("1", 20.0, 8.0, 0.5, vol_min=10.0)
+        saida = simulador.simular_sistema_n([s], [p], "Individual", 0.0)[0]
+        self.assertAlmostEqual(float(saida["demanda_atendida"][0]), 0.0, places=12)
+        self.assertAlmostEqual(float(saida["armazenamento_final"][0]), 8.0, places=12)
+
+    def test_transferencia_serie_respeita_vol_min_doador(self):
+        s_rec = _serie_sintetica("Receptor", [0.0])
+        s_doa = _serie_sintetica("Doador", [0.0])
+        p_rec = _param_sintetico("1", 20.0, 0.0, 0.0, gatilho=50.0, vol_min=0.0)
+        p_doa = _param_sintetico("2", 20.0, 12.0, 0.0, vol_min=10.0)
+        saidas = simulador.simular_sistema_n([s_rec, s_doa], [p_rec, p_doa], "Série", 5.0)
+        # Apenas 2 hm³ disponíveis acima do mínimo operacional do doador
+        self.assertAlmostEqual(float(saidas[1]["transferencia_enviada"][0] * K), 2.0, places=9)
+        self.assertAlmostEqual(float(saidas[1]["armazenamento_final"][0]), 10.0, places=9)
+        self.assertAlmostEqual(float(saidas[0]["armazenamento_final"][0]), 2.0, places=9)
+
+    def test_paralelo_respeita_vol_min(self):
+        s1 = _serie_sintetica("R1", [0.0])
+        s2 = _serie_sintetica("R2", [0.0])
+        p1 = _param_sintetico("1", 20.0, 1.0, 0.0, gatilho=50.0, vol_min=1.0)
+        p2 = _param_sintetico("2", 20.0, 11.0, 0.0, vol_min=10.0)
+        saidas = simulador.simular_sistema_n(
+            [s1, s2], [p1, p2], "Paralelo", 2.0, divisao_parcial_paralelo=True
+        )
+        # R2 só tem 1 hm³ disponível acima do mínimo de 10 hm³
+        self.assertAlmostEqual(float(saidas[1]["armazenamento_final"][0]), 10.0, places=9)
+        self.assertAlmostEqual(float(saidas[1]["conjunta_atendida"][0] * K), 1.0, places=9)
+        self.assertAlmostEqual(float(saidas[0]["armazenamento_final"][0]), 1.0, places=9)
+
+    def test_propagacao_e_validacao_api_vol_min(self):
+        cliente = TestClient(main.app)
+        # Rejeita vol_min negativo e acima da capacidade
+        for vm in (-1.0, 30.0):
+            r = cliente.post("/api/simular", json={
+                "reservatorios": [{
+                    "nome": "Mundaú", "cod": "61", "capacidade": 21.3, "est_evap": "9",
+                    "vol_inicial": 10.65, "demanda": 0.25, "gatilho": 0.0, "volume_minimo_hm3": vm,
+                }],
+                "modo": "Individual", "vazao_conjunta": 0.0,
+                "mes_inicial": "JAN", "ano_inicial": 1911, "mes_final": "DEZ", "ano_final": 1915,
+            })
+            self.assertEqual(r.status_code, 422, r.text)
+
+        # Permanência reduz com vol_min > 0 e mantém padrão com vol_min = 0
+        p0 = cliente.post("/api/vazoes/permanencia", json={
+            "reservatorio": "Mundaú", "vol_inicial_percent": 50.0, "volume_minimo_hm3": 0.0,
+        }).json()
+        p5 = cliente.post("/api/vazoes/permanencia", json={
+            "reservatorio": "Mundaú", "vol_inicial_percent": 50.0, "volume_minimo_hm3": 5.0,
+        }).json()
+        self.assertAlmostEqual(p0["destaques"]["Q100"]["vazao_m3s"], 0.1428, places=3)
+        self.assertLess(p5["destaques"]["Q100"]["vazao_m3s"], p0["destaques"]["Q100"]["vazao_m3s"])
+        self.assertAlmostEqual(p5["volume_minimo_hm3"], 5.0, places=6)
+
+        # Pareto aceita volume_minimo_hm3 e propaga metadados
+        ev = _ler_evento_final(cliente.post("/api/otimizador/pareto", json={
+            "reservatorio": "Mundaú", "durb_m3s": 0.25, "frac_durb": [1, 1, 0.8, 0.5],
+            "frac_dsup": [1, 0.8, 0.5, 0], "ninicio": 7, "seed": 1,
+            "populacao": 20, "geracoes": 5, "volume_minimo_hm3": 3.0,
+        }))
+        self.assertEqual(ev["status"], "sucesso", ev)
+        self.assertAlmostEqual(ev["volume_minimo_hm3"], 3.0, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()
