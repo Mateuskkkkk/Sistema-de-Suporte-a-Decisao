@@ -19,6 +19,20 @@ CACHE_NUMBA = not getattr(sys, "frozen", False)
 
 SEGUNDOS_MES_PADRAO = 2_592_000.0
 HM3_POR_M3S = SEGUNDOS_MES_PADRAO / 1e6
+TOLERANCIA_FALHA_HM3 = 1e-9
+TOLERANCIA_DEMANDA_HM3 = 1e-12
+
+
+def houve_falha_volumetrica(
+    entregue_hm3: float,
+    autorizada_hm3: float,
+    tol_falha: float = TOLERANCIA_FALHA_HM3,
+    tol_dem: float = TOLERANCIA_DEMANDA_HM3,
+) -> bool:
+    """Falha no cumprimento da regra em base volumétrica (hm³)."""
+    if autorizada_hm3 <= tol_dem:
+        return False
+    return (entregue_hm3 + tol_falha) < autorizada_hm3
 
 MESES = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
 ORDEM_MESES = {mes: i + 1 for i, mes in enumerate(MESES)}
@@ -128,7 +142,7 @@ def _simular_individual_sem_regras_fast(
             extra = restante if restante < falta else falta
         f_usada = alivio + extra
         atend = ret_acude + f_usada
-        if round(atend, 6) < round(demanda_hm3, 6):
+        if demanda_hm3 > 1e-12 and (atend + 1e-9) < demanda_hm3:
             falha_arr[t] = 1
         arm_fin[t] = vol_fin
         atend_hm3[t] = atend
@@ -193,6 +207,7 @@ def simular_sistema_n(
             "modo_operacao": np.full(n_meses, "Normal", dtype=object),
             "responsavel_conjunta": np.zeros(n_meses, dtype=bool),
             "conjunta_solicitada": np.zeros(n_meses, dtype=float),
+            "conjunta_aplicada": np.zeros(n_meses, dtype=float),
             "conjunta_atendida": np.zeros(n_meses, dtype=float),
             "fonte_complementar": np.zeros(n_meses, dtype=float),
         })
@@ -415,6 +430,7 @@ def simular_sistema_n(
                 demandas_finais[i] = demandas_iniciais[i] * (1.0 - racionamentos[i] / 100.0)
 
         falhas_do_mes = []
+        demandas_aplicaveis_do_mes = []
         vertimento_recebido_hm3 = [0.0] * n_res
         for i in ordem_execucao:
             p = params[i]
@@ -471,9 +487,10 @@ def simular_sistema_n(
             fonte_usada_hm3 = alivio_fonte_hm3 + fonte_extra_hm3
             demanda_atendida_hm3 = demanda_atendida_acude_hm3 + fonte_usada_hm3
 
-            falhou = round(demanda_atendida_hm3, 6) < round(demanda_hm3, 6)
+            falhou = houve_falha_volumetrica(demanda_atendida_hm3, demanda_hm3)
             saida["falha"][t] = "Sim" if falhou else "Não"
             falhas_do_mes.append(falhou)
+            demandas_aplicaveis_do_mes.append(demanda_hm3 > TOLERANCIA_DEMANDA_HM3)
             saida["demanda_atendida"][t] = demanda_atendida_hm3 * (1e6 / SEGUNDOS_MES_PADRAO)
             saida["fonte_complementar"][t] = fonte_usada_hm3 * (1e6 / SEGUNDOS_MES_PADRAO)
             saida["retirada_total"][t] = (
@@ -489,10 +506,13 @@ def simular_sistema_n(
                 # parcela própria e a parcela conjunta da demanda
                 saida["responsavel_conjunta"][t] = True
                 saida["conjunta_solicitada"][t] = conjunta_bruta[i]
+                saida["conjunta_aplicada"][t] = conjunta_aplicada[i]
                 fracao = demanda_atendida_hm3 / demanda_hm3 if demanda_hm3 > 0 else 1.0
                 saida["conjunta_atendida"][t] = conjunta_aplicada[i] * min(1.0, fracao)
 
-        if modo_id in {"paralelo", "serie"} and falhas_do_mes and all(falhas_do_mes):
+        if modo_id in {"paralelo", "serie"} and any(demandas_aplicaveis_do_mes) and all(
+            f for f, d_ap in zip(falhas_do_mes, demandas_aplicaveis_do_mes) if d_ap
+        ):
             for saida in saidas:
                 saida["modo_operacao"][t] = "FALHA SISTÊMICA"
 
@@ -559,38 +579,101 @@ def indicadores_desempenho(saida):
 
 
 def indicadores_sistema(saidas, modo):
-    """Indicadores do conjunto de reservatórios (modos Série e Paralelo)."""
+    """Indicadores do conjunto de reservatórios (modos Individual, Série e Paralelo)."""
     modo_id = normalizar_modo_simulacao(modo)
     if not saidas:
         return {}
     n = len(saidas[0]["falha"])
-    falhas = np.array([np.asarray(s["falha"]) == "Sim" for s in saidas])
+    fatores_t = np.asarray(saidas[0].get("fator_hm3_m3s", np.full(n, HM3_POR_M3S, dtype=float)), dtype=float)
+    falhas_legado = np.array([np.asarray(s["falha"]) == "Sim" for s in saidas], dtype=bool)
+
+    demanda_aplicavel = np.zeros((len(saidas), n), dtype=bool)
+    falha_aplicavel = np.zeros((len(saidas), n), dtype=bool)
+    for i, s in enumerate(saidas):
+        if "demanda_aplicada" in s and "demanda_atendida" in s:
+            ap_hm3 = np.asarray(s["demanda_aplicada"], dtype=float) * fatores_t
+            at_hm3 = np.asarray(s["demanda_atendida"], dtype=float) * fatores_t
+            d_ap = ap_hm3 > TOLERANCIA_DEMANDA_HM3
+            f_ap = d_ap & ((at_hm3 + TOLERANCIA_FALHA_HM3) < ap_hm3)
+        else:
+            d_ap = np.ones(n, dtype=bool)
+            f_ap = falhas_legado[i]
+        demanda_aplicavel[i] = d_ap
+        falha_aplicavel[i] = f_ap
+
+    tem_demanda_mes = demanda_aplicavel.any(axis=0)
+    meses_avaliaveis = int(tem_demanda_mes.sum())
+    meses_sem_demanda = int(n - meses_avaliaveis)
+    meses_multiplas = int((demanda_aplicavel.sum(axis=0) >= 2).sum())
+    falha_qualquer = tem_demanda_mes & falha_aplicavel.any(axis=0)
+    # Simultânea apenas entre as unidades que possuem demanda aplicável naquele mês
+    falha_simultanea = tem_demanda_mes & np.all((~demanda_aplicavel) | falha_aplicavel, axis=0)
+    meses_falha_qualquer = int(falha_qualquer.sum())
+    meses_falha_simultanea = int(falha_simultanea.sum())
+
     resultado = {
         "modo": modo_id,
         "meses": n,
-        "falhas_sistemicas": int(falhas.all(axis=0).sum()) if len(saidas) > 1 else int(falhas[0].sum()),
+        "meses_avaliaveis_sistema": meses_avaliaveis,
+        "meses_sem_demanda_sistema": meses_sem_demanda,
+        "meses_com_multiplas_unidades_demanda": meses_multiplas,
+        "denominador_garantia_meses": meses_avaliaveis,
+        "tolerancia_falha_hm3": TOLERANCIA_FALHA_HM3,
+        "tolerancia_demanda_hm3": TOLERANCIA_DEMANDA_HM3,
+        "meses_falha_qualquer_unidade": meses_falha_qualquer,
+        "meses_falha_simultanea": meses_falha_simultanea,
+        "garantia_qualquer_unidade_percent": (
+            round((1.0 - meses_falha_qualquer / meses_avaliaveis) * 100.0, 4) if meses_avaliaveis > 0 else None
+        ),
+        "garantia_simultanea_percent": (
+            round((1.0 - meses_falha_simultanea / meses_avaliaveis) * 100.0, 4) if meses_avaliaveis > 0 else None
+        ),
+        "falhas_por_unidade": [int(falha_aplicavel[i].sum()) for i in range(len(saidas))],
+        "meses_com_demanda_por_unidade": [int(demanda_aplicavel[i].sum()) for i in range(len(saidas))],
+        # Mantido por compatibilidade com a versão 1.0/TCC (usa todas as unidades cadastradas, inclusive sem demanda).
+        "falhas_sistemicas": int(falhas_legado.all(axis=0).sum()) if len(saidas) > 1 else int(falhas_legado[0].sum()),
+        "falhas_sistemicas_definicao_legada": "todas_unidades_cadastradas_inclusive_sem_demanda",
     }
     if modo_id == "paralelo":
-        solicitada = sum(np.asarray(s["conjunta_solicitada"]) for s in saidas)
-        atendida = sum(np.asarray(s["conjunta_atendida"]) for s in saidas)
-        aplicada_total = sum(
-            np.asarray(s["conjunta_solicitada"]) * (1.0 - np.asarray(s["racionamento"]) / 100.0) for s in saidas
-        )
-        falha_conjunta = (solicitada > 0) & (np.round(atendida * HM3_POR_M3S, 6) < np.round(aplicada_total * HM3_POR_M3S, 6))
+        solicitada = sum(np.asarray(s["conjunta_solicitada"], dtype=float) for s in saidas)
+        atendida = sum(np.asarray(s["conjunta_atendida"], dtype=float) for s in saidas)
+        if all("conjunta_aplicada" in s for s in saidas):
+            aplicada_total = sum(np.asarray(s["conjunta_aplicada"], dtype=float) for s in saidas)
+        else:
+            aplicada_total = sum(
+                np.asarray(s["conjunta_solicitada"], dtype=float) * (1.0 - np.asarray(s["racionamento"], dtype=float) / 100.0)
+                for s in saidas
+            )
+        sol_hm3 = solicitada * fatores_t
+        ap_hm3 = aplicada_total * fatores_t
+        at_hm3 = atendida * fatores_t
+        denom_conj = int((sol_hm3 > TOLERANCIA_DEMANDA_HM3).sum())
+        denom_conj_ap = int((ap_hm3 > TOLERANCIA_DEMANDA_HM3).sum())
+        falha_conjunta = (ap_hm3 > TOLERANCIA_DEMANDA_HM3) & ((at_hm3 + TOLERANCIA_FALHA_HM3) < ap_hm3)
+        meses_falha_conj = int(falha_conjunta.sum())
         responsavel = np.array([np.asarray(s["responsavel_conjunta"]) for s in saidas])
         indice_resp = np.where(responsavel.any(axis=0), responsavel.argmax(axis=0), -1)
+        vol_sol_conj = float(sol_hm3.sum())
+        vol_at_conj = float(at_hm3.sum())
         resultado.update({
-            "meses_falha_demanda_conjunta": int(falha_conjunta.sum()),
-            "atendimento_demanda_conjunta_percent": round(100.0 * float(atendida.sum()) / float(solicitada.sum()), 4) if solicitada.sum() > 0 else 100.0,
+            "denominador_meses_demanda_conjunta": denom_conj,
+            "denominador_meses_demanda_conjunta_aplicada": denom_conj_ap,
+            "meses_falha_demanda_conjunta": meses_falha_conj,
+            "garantia_demanda_conjunta_percent": (
+                round((1.0 - meses_falha_conj / denom_conj_ap) * 100.0, 4) if denom_conj_ap > 0 else None
+            ),
+            "atendimento_demanda_conjunta_percent": (
+                round(100.0 * vol_at_conj / vol_sol_conj, 4) if vol_sol_conj > 0 else None
+            ),
             "meses_por_unidade_responsavel": [int((indice_resp == i).sum()) for i in range(len(saidas))],
             "mudancas_de_responsavel": int((np.diff(indice_resp) != 0).sum()) if n > 1 else 0,
             "meses_divisao_parcial": int((responsavel.sum(axis=0) > 1).sum()),
         })
     elif modo_id == "serie":
-        enviada = sum(np.asarray(s["transferencia_enviada"]) for s in saidas)
+        enviada = sum(np.asarray(s["transferencia_enviada"], dtype=float) for s in saidas)
         resultado.update({
             "meses_com_transferencia": int((enviada > 1e-12).sum()),
-            "volume_transferido_hm3": round(float(enviada.sum()) * HM3_POR_M3S, 6),
+            "volume_transferido_hm3": round(float(np.sum(enviada * fatores_t)), 6),
             "acionamentos_transferencia": int(np.sum(np.diff(np.r_[0, (enviada > 1e-12).astype(int)]) == 1)),
         })
     return resultado

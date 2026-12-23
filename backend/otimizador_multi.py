@@ -44,7 +44,13 @@ from otimizador_pareto import (
     VOLUME_META_MIN,
     escolher_destaques,
 )
-from simulador import normalizar_modo_simulacao
+from simulador import (
+    TOLERANCIA_DEMANDA_HM3,
+    TOLERANCIA_FALHA_HM3,
+    indicadores_desempenho,
+    indicadores_sistema,
+    normalizar_modo_simulacao,
+)
 
 router = APIRouter(prefix="/api/otimizador/multi", tags=["otimizador-multi"])
 
@@ -411,8 +417,9 @@ def _simular_multi_core(
 
     if guardar_detalhes:
         vols_hist = np.empty((n_res, n_meses))
-        # col: 0=v_ini, 1=aflu, 2=evap, 3=dem_sol, 4=ret_ef, 5=vert, 6=v_fin, 7=est, 8=t_rec, 9=t_env
-        detalhes = np.empty((n_res, n_meses, 10))
+        # col: 0=v_ini, 1=aflu, 2=evap, 3=dem_final(ap), 4=ret_ef, 5=vert, 6=v_fin, 7=est,
+        #      8=t_rec, 9=t_env, 10=dem_nom_local, 11=conj_bruta, 12=conj_aplicada, 13=conj_atendida, 14=fator_rac
+        detalhes = np.empty((n_res, n_meses, 15))
     else:
         vols_hist = np.empty((1, 1))
         detalhes = np.empty((1, 1, 1))
@@ -511,7 +518,7 @@ def _simular_multi_core(
                 vol_min_res[r] = v_fin
             if fator[r] < frac_ret[r, 0] - 1e-12:
                 rac_mes = True
-            if ret_ef + 1e-9 < dem_final[r]:
+            if dem_final[r] > 1e-12 and ret_ef + 1e-9 < dem_final[r]:
                 falhas_res[r] += 1
                 deficit_sys += dem_final[r] - ret_ef
                 falhou_mes = True
@@ -536,6 +543,15 @@ def _simular_multi_core(
                 detalhes[r, t, 7] = idx_est[r]
                 detalhes[r, t, 8] = transf_rec[r]
                 detalhes[r, t, 9] = transf_env[r]
+                detalhes[r, t, 10] = dem_nom_hm3[r]
+                detalhes[r, t, 11] = aloc_conj[r] if modo_int == 2 else 0.0
+                conj_ap_r = aloc_conj[r] * fator[r] if modo_int == 2 else 0.0
+                detalhes[r, t, 12] = conj_ap_r
+                frac_at = (ret_ef / dem_final[r]) if dem_final[r] > 0.0 else 1.0
+                if frac_at > 1.0:
+                    frac_at = 1.0
+                detalhes[r, t, 13] = conj_ap_r * frac_at
+                detalhes[r, t, 14] = fator[r]
 
         if falhou_mes:
             falhas_sys += 1
@@ -687,6 +703,39 @@ def _avaliar_populacao_pareto_multi(
     return F, G
 
 
+def _saidas_de_detalhes_multi(d, detalhes):
+    n_res = d["n_res"]
+    n_meses = d["n_meses"]
+    modo_int = d["modo_int"]
+    saidas = []
+    for r in range(n_res):
+        dem_ap_hm3 = detalhes[r, :, 3]
+        ret_ef_hm3 = detalhes[r, :, 4]
+        dem_nom_total_hm3 = detalhes[r, :, 10] + (detalhes[r, :, 11] if modo_int == 2 else 0.0)
+        fator_rac = detalhes[r, :, 14]
+        falha_bool = (dem_ap_hm3 > TOLERANCIA_DEMANDA_HM3) & ((ret_ef_hm3 + TOLERANCIA_FALHA_HM3) < dem_ap_hm3)
+        saidas.append({
+            "armazenamento_inicial": detalhes[r, :, 0],
+            "armazenamento_final": detalhes[r, :, 6],
+            "demanda_solicitada": dem_nom_total_hm3 / HM3_POR_M3S,
+            "demanda_aplicada": dem_ap_hm3 / HM3_POR_M3S,
+            "demanda_atendida": ret_ef_hm3 / HM3_POR_M3S,
+            "retirada_total": (ret_ef_hm3 + detalhes[r, :, 9]) / HM3_POR_M3S,
+            "racionamento": np.clip((1.0 - fator_rac) * 100.0, 0.0, 100.0),
+            "transferencia_recebida": detalhes[r, :, 8] / HM3_POR_M3S,
+            "transferencia_enviada": detalhes[r, :, 9] / HM3_POR_M3S,
+            "evaporacao_hm3": detalhes[r, :, 2],
+            "vertimento_hm3": detalhes[r, :, 5],
+            "falha": np.where(falha_bool, "Sim", "Não").astype(object),
+            "responsavel_conjunta": (detalhes[r, :, 11] > TOLERANCIA_DEMANDA_HM3) if modo_int == 2 else np.zeros(n_meses, dtype=bool),
+            "conjunta_solicitada": detalhes[r, :, 11] / HM3_POR_M3S,
+            "conjunta_aplicada": detalhes[r, :, 12] / HM3_POR_M3S,
+            "conjunta_atendida": detalhes[r, :, 13] / HM3_POR_M3S,
+            "fonte_complementar": np.zeros(n_meses, dtype=float),
+        })
+    return saidas
+
+
 def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_simulacao=False, criterio_entrega="gradual", garantia_req_res=None):
     n_res = d["n_res"]
     n_curvas = d["n_curvas"]
@@ -708,6 +757,9 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         d["atend_transf"], d["divisao_parcial"], d["meses_arr"], True,
     )
 
+    saidas_harmonizadas = _saidas_de_detalhes_multi(d, detalhes)
+    ind_sistema = indicadores_sistema(saidas_harmonizadas, d["modo_rotulo"])
+
     demanda_normal_total = d["dem_norm_sys_hm3"] * n_meses
     obj_entrega = float(def_quad_sys) if criterio_entrega == "gradual" else -float(entregue_sys)
 
@@ -719,6 +771,7 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         fis = d["fisicos"][r]
         item = d["itens"][r]
         vols_r = np.where(np.isfinite(vols_hist[r]), vols_hist[r], 0.0)
+        ind_r = indicadores_desempenho(saidas_harmonizadas[r])
         entry = {
             "nome": fis["nome"],
             "cod": fis["cod"],
@@ -737,6 +790,7 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
             "entregue_hm3": round(float(entregue_res[r]), 4),
             "volume_minimo_percent": round(100.0 * float(vol_min_res[r]) / float(d["cap_hm3"][r]), 2) if d["cap_hm3"][r] > 0 else 0.0,
             "volumes_historicos": np.round(vols_r, 3).tolist(),
+            "indicadores": ind_r,
         }
         if incluir_simulacao:
             sim_rows = []
@@ -751,14 +805,14 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
                     "Armazenamento Inicial": round(float(detalhes[r, t, 0]), 4),
                     "Afluências (hm³/mês)": round(float(detalhes[r, t, 1]), 4),
                     "Evaporação (hm³)": round(float(detalhes[r, t, 2]), 4),
-                    "Demanda Solicitada (m³/s)": round(ret_sol, 6),
-                    "Demanda Atendida (m³/s)": round(ret_ef, 6),
+                    "Demanda Solicitada (m³/s)": ret_sol,
+                    "Demanda Atendida (m³/s)": ret_ef,
                     "Racionamento (%)": round(rac_pct, 2),
                     "Vertimento (hm³)": round(float(detalhes[r, t, 5]), 4),
                     "Armazenamento Final": round(float(detalhes[r, t, 6]), 4),
                     "Transferência Recebida (m³/s)": round(float(detalhes[r, t, 8] / HM3_POR_M3S), 6),
                     "Transferência Enviada (m³/s)": round(float(detalhes[r, t, 9] / HM3_POR_M3S), 6),
-                    "Falha": "Sim" if ret_ef + 1e-9 < ret_sol else "Não",
+                    "Falha": "Sim" if (detalhes[r, t, 3] > TOLERANCIA_DEMANDA_HM3 and detalhes[r, t, 4] + TOLERANCIA_FALHA_HM3 < detalhes[r, t, 3]) else "Não",
                     "Modo Operação": d["nomes_niveis"][est_idx],
                 })
             entry["simulacao_historica"] = sim_rows
@@ -768,6 +822,15 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
 
     return {
         "meses_falha": int(falhas_sys),
+        "meses_falha_qualquer_unidade": ind_sistema["meses_falha_qualquer_unidade"],
+        "meses_falha_simultanea": ind_sistema["meses_falha_simultanea"],
+        "falhas_sistemicas": ind_sistema["falhas_sistemicas"],
+        "meses_avaliaveis_sistema": ind_sistema["meses_avaliaveis_sistema"],
+        "garantia_qualquer_unidade_percent": ind_sistema["garantia_qualquer_unidade_percent"],
+        "garantia_simultanea_percent": ind_sistema["garantia_simultanea_percent"],
+        "indicador_falha_otimizado": "meses_falha_qualquer_unidade",
+        "descricao_indicador_falha_otimizado": "Meses com falha no cumprimento da regra em pelo menos uma unidade com demanda aplicável",
+        "indicadores_sistema": ind_sistema,
         "garantia_percent": round(100.0 * (1.0 - falhas_sys / n_meses), 3),
         "entregue_hm3": round(float(entregue_sys), 4),
         "entregue_percent": round(100.0 * entregue_sys / demanda_normal_total, 3) if demanda_normal_total > 0 else 0.0,
@@ -791,13 +854,14 @@ def _referencia_sem_curvas_multi(d, criterio_entrega="gradual"):
     sem_curvas = np.full((d["n_res"], d["n_curvas"], 12), -1.0)
     (
         falhas_sys, entregue_sys, deficit_sys, _, def_quad_sys,
-        _, _, _, _, vol_min_res, _, _,
+        _, _, _, _, vol_min_res, _, detalhes,
     ) = _simular_multi_core(
         sem_curvas, d["aflu_hm3"], d["evap_m"], d["cap_hm3"], d["vol_ini_hm3"],
         d["dem_nom_hm3"], d["gatilho_pct"], d["cav_vol"], d["cav_area"], d["cav_lens"],
         d["frac_ret"], d["frac_ret"], d["frac_sys_alvo"], d["modo_int"], d["vazao_conj_hm3"],
-        d["atend_transf"], d["divisao_parcial"], d["meses_arr"], False,
+        d["atend_transf"], d["divisao_parcial"], d["meses_arr"], True,
     )
+    ind_sistema = indicadores_sistema(_saidas_de_detalhes_multi(d, detalhes), d["modo_rotulo"])
     n_meses = d["n_meses"]
     demanda_normal_total = d["dem_norm_sys_hm3"] * n_meses
     vmin_pct = min(
@@ -806,6 +870,11 @@ def _referencia_sem_curvas_multi(d, criterio_entrega="gradual"):
     )
     return {
         "meses_falha": int(falhas_sys),
+        "meses_falha_qualquer_unidade": ind_sistema["meses_falha_qualquer_unidade"],
+        "meses_falha_simultanea": ind_sistema["meses_falha_simultanea"],
+        "falhas_sistemicas": ind_sistema["falhas_sistemicas"],
+        "meses_avaliaveis_sistema": ind_sistema["meses_avaliaveis_sistema"],
+        "indicador_falha_otimizado": "meses_falha_qualquer_unidade",
         "garantia_percent": round(100.0 * (1.0 - falhas_sys / n_meses), 3),
         "entregue_hm3": round(float(entregue_sys), 4),
         "entregue_percent": round(100.0 * entregue_sys / demanda_normal_total, 3) if demanda_normal_total > 0 else 0.0,

@@ -389,7 +389,7 @@ def engine_simulacao_temporal(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_h
         idx_alvo = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
         vol, ret_efetiva, _, _ = dinamica_mensal_fast(vol, aflu_hm3[i], evap_serie_m[i], ret_vec_hm3[idx_alvo], 0.0, cap_hm3, cav_vol, cav_area)
         for k in range(num_estados):
-            if ret_efetiva < ret_vec_hm3[k]:
+            if ret_vec_hm3[k] > 1e-12 and ret_efetiva + 1e-9 < ret_vec_hm3[k]:
                 falhas[k] += 1
 
     garantias = np.empty(num_estados)
@@ -641,7 +641,7 @@ def simular_generator(payload: SimularPayload):
                 "Racionamento (%)": float(rac),
                 "Vertimento (hm³)": float(sim_detalhada[i, 5]),
                 "Armazenamento Final": float(sim_detalhada[i, 6]),
-                "Falha": "Sim" if ret_ef_m3s + 1e-9 < ret_sol_m3s else "Não",
+                "Falha": "Sim" if (sim_detalhada[i, 3] > 1e-12 and sim_detalhada[i, 4] + 1e-9 < sim_detalhada[i, 3]) else "Não",
                 "Modo Operação": modo_operacao,
             })
         

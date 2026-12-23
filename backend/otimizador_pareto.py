@@ -112,7 +112,7 @@ def avaliar_operacao(nmetas, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_v
             if dif > 0.0:
                 rel = dif * inv_ret_normal
                 deficit_quad += rel * rel
-        if efetiva + 1e-9 < solicitada:
+        if solicitada > 1e-12 and efetiva + 1e-9 < solicitada:
             falhas += 1
             deficit += solicitada - efetiva
         if vol < vol_min:

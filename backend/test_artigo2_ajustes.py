@@ -1,0 +1,232 @@
+"""Testes de aceitação dos ajustes prioritários do Artigo 2."""
+import json
+import unittest
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+import main
+import otimizador_multi as om
+import otimizador_pareto as op
+import optimizer_engine as oe
+import simulador
+
+K = simulador.HM3_POR_M3S
+
+
+def _ler_evento_final(resp):
+    ultimo = None
+    for linha in resp.text.splitlines():
+        if linha.startswith("data: "):
+            evento = json.loads(linha[6:])
+            if evento.get("status") in ("sucesso", "erro"):
+                ultimo = evento
+    return ultimo
+
+
+def _curvas_para_plano(matriz_curvas, frac_durb, nomes):
+    meses = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
+    faixas = []
+    for k in range(len(matriz_curvas) - 1, -1, -1):
+        faixa = {"Faixa": nomes[k + 1], "Racionamento": round((1.0 - float(frac_durb[k + 1])) * 100.0, 6)}
+        for m_idx, mes in enumerate(meses):
+            faixa[mes] = float(matriz_curvas[k][m_idx]) * 100.0
+        faixas.append(faixa)
+    faixas.append({
+        "Faixa": nomes[0],
+        "Racionamento": round((1.0 - float(frac_durb[0])) * 100.0, 6),
+        **{mes: 100.0 for mes in meses},
+    })
+    return faixas
+
+
+def _serie_sintetica(nome, vazoes_m3s, anos=None, meses_num=None, evap_mm=None):
+    n = len(vazoes_m3s)
+    if anos is None:
+        anos = np.full(n, 2020, dtype=np.int32)
+    if meses_num is None:
+        meses_num = np.arange(1, n + 1, dtype=np.int16)
+    meses_txt = [simulador.MESES[int(m) - 1] for m in meses_num]
+    return {
+        "nome_reservatorio": nome,
+        "anos": np.asarray(anos, dtype=np.int32),
+        "meses": meses_txt,
+        "meses_num": np.asarray(meses_num, dtype=np.int16),
+        "datas": [f"{int(a):04d}-{int(m):02d}" for a, m in zip(anos, meses_num)],
+        "vazoes_m3s": np.asarray(vazoes_m3s, dtype=float),
+        "evaporacao_mm": np.zeros(n, dtype=float) if evap_mm is None else np.asarray(evap_mm, dtype=float),
+    }
+
+
+def _param_sintetico(cod, cap, vol_ini, demanda_m3s, gatilho=0.0, area_const=0.0, **extra):
+    p = {
+        "cod": str(cod),
+        "capacidade": float(cap),
+        "vol_ini": float(vol_ini),
+        "demanda_nominal": float(demanda_m3s),
+        "gatilho": float(gatilho),
+        "cav_vol": np.array([0.0, float(cap)], dtype=float),
+        "cav_area": np.array([float(area_const), float(area_const)], dtype=float),
+        "regras_secas": {},
+    }
+    p.update(extra)
+    return p
+
+
+class Item1HarmonizacaoFalhasTests(unittest.TestCase):
+    def test_a_falha_dois_meses_b_atende(self):
+        # Duas unidades, dois meses: A falha nos dois, B atende integralmente.
+        sA = _serie_sintetica("A", [0.0, 0.0])
+        sB = _serie_sintetica("B", [1.0, 1.0])
+        pA = _param_sintetico("1", 10.0, 0.0, 0.5)
+        pB = _param_sintetico("2", 10.0, 10.0, 0.5)
+        saidas = simulador.simular_sistema_n([sA, sB], [pA, pB], "Série", 0.0)
+        ind = simulador.indicadores_sistema(saidas, "Série")
+        self.assertEqual(ind["meses_falha_qualquer_unidade"], 2)
+        self.assertEqual(ind["meses_falha_simultanea"], 0)
+        self.assertEqual(ind["falhas_sistemicas"], 0)
+        self.assertEqual(ind["falhas_por_unidade"], [2, 0])
+        self.assertEqual(ind["meses_avaliaveis_sistema"], 2)
+        self.assertEqual(ind["garantia_qualquer_unidade_percent"], 0.0)
+        self.assertEqual(ind["garantia_simultanea_percent"], 100.0)
+
+    def test_ambas_falham_mesmo_mes_e_nenhuma_falha(self):
+        sA = _serie_sintetica("A", [0.0, 5.0])
+        sB = _serie_sintetica("B", [0.0, 5.0])
+        pA = _param_sintetico("1", 20.0, 0.0, 0.5)
+        pB = _param_sintetico("2", 20.0, 0.0, 0.5)
+        saidas = simulador.simular_sistema_n([sA, sB], [pA, pB], "Série", 0.0)
+        ind = simulador.indicadores_sistema(saidas, "Série")
+        self.assertEqual(ind["meses_falha_qualquer_unidade"], 1)
+        self.assertEqual(ind["meses_falha_simultanea"], 1)
+        self.assertEqual(ind["falhas_sistemicas"], 1)
+        self.assertEqual(ind["falhas_por_unidade"], [1, 1])
+
+        # Nenhuma falha
+        sC = _serie_sintetica("C", [5.0, 5.0])
+        sD = _serie_sintetica("D", [5.0, 5.0])
+        saidas_ok = simulador.simular_sistema_n([sC, sD], [pA, pB], "Série", 0.0)
+        ind_ok = simulador.indicadores_sistema(saidas_ok, "Série")
+        self.assertEqual(ind_ok["meses_falha_qualquer_unidade"], 0)
+        self.assertEqual(ind_ok["meses_falha_simultanea"], 0)
+        self.assertEqual(ind_ok["falhas_sistemicas"], 0)
+        self.assertEqual(ind_ok["garantia_qualquer_unidade_percent"], 100.0)
+        self.assertEqual(ind_ok["garantia_simultanea_percent"], 100.0)
+
+    def test_unidade_sem_demanda_nao_distorce_falha_simultanea(self):
+        sA = _serie_sintetica("A", [0.0, 0.0])
+        sB = _serie_sintetica("B", [0.0, 0.0])
+        pA = _param_sintetico("1", 10.0, 0.0, 0.5)
+        pB = _param_sintetico("2", 10.0, 10.0, 0.0)  # sem demanda
+        saidas = simulador.simular_sistema_n([sA, sB], [pA, pB], "Série", 0.0)
+        ind = simulador.indicadores_sistema(saidas, "Série")
+        self.assertEqual(ind["meses_falha_qualquer_unidade"], 2)
+        self.assertEqual(ind["meses_falha_simultanea"], 2)  # B não tem demanda, logo não distorce
+        self.assertEqual(ind["falhas_sistemicas"], 0)  # legado mantido
+        self.assertEqual(ind["meses_com_demanda_por_unidade"], [2, 0])
+        self.assertEqual(ind["meses_com_multiplas_unidades_demanda"], 0)
+
+    def test_nenhuma_unidade_com_demanda(self):
+        sA = _serie_sintetica("A", [1.0, 1.0])
+        sB = _serie_sintetica("B", [1.0, 1.0])
+        pA = _param_sintetico("1", 10.0, 5.0, 0.0)
+        pB = _param_sintetico("2", 10.0, 5.0, 0.0)
+        saidas = simulador.simular_sistema_n([sA, sB], [pA, pB], "Série", 0.0)
+        ind = simulador.indicadores_sistema(saidas, "Série")
+        self.assertEqual(ind["meses_avaliaveis_sistema"], 0)
+        self.assertEqual(ind["meses_sem_demanda_sistema"], 2)
+        self.assertEqual(ind["meses_falha_qualquer_unidade"], 0)
+        self.assertEqual(ind["meses_falha_simultanea"], 0)
+        self.assertIsNone(ind["garantia_qualquer_unidade_percent"])
+        self.assertIsNone(ind["garantia_simultanea_percent"])
+
+    def test_paridade_simulador_e_otimizador_multi(self):
+        cliente = TestClient(main.app)
+        frac = [1.0, 0.9, 0.7, 0.5]
+        for modo, res_cfg, conj in [
+            (
+                "Série",
+                [
+                    {"nome": "Quixeramobim", "demanda_m3s": 0.342, "vol_inicial_percent": 50.0, "gatilho_percent": 30.0},
+                    {"nome": "Fogareiro", "demanda_m3s": 0.272, "vol_inicial_percent": 50.0, "gatilho_percent": 0.0},
+                ],
+                0.5,
+            ),
+            (
+                "Paralelo",
+                [
+                    {"nome": "Carnaubal", "demanda_m3s": 0.05, "vol_inicial_percent": 50.0, "gatilho_percent": 30.0},
+                    {"nome": "Barragem do Batalhão", "demanda_m3s": 0.02, "vol_inicial_percent": 50.0, "gatilho_percent": 0.0},
+                ],
+                0.12,
+            ),
+        ]:
+            resp = cliente.post(
+                "/api/otimizador/multi/simular",
+                json={
+                    "cenario_id": f"paridade-{modo}",
+                    "modo": modo,
+                    "vazao_conjunta_m3s": conj,
+                    "atendimento_transferencia": 100.0,
+                    "divisao_parcial_paralelo": modo == "Paralelo",
+                    "reservatorios": res_cfg,
+                    "prob": 0.25,
+                    "iters": 10,
+                    "ninicio": 7,
+                    "mes_inicio": 1,
+                    "ano_inicio": 1911,
+                    "mes_fim": 12,
+                    "ano_fim": 1960,
+                    "frac_durb": frac,
+                    "garantia_req": [0.90, 0.95, 0.98, 1.0],
+                    "quantidade_faixas": 4,
+                    "seed": 1,
+                },
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            otim = _ler_evento_final(resp)
+            self.assertEqual(otim["status"], "sucesso", otim)
+            self.assertEqual(otim["indicador_falha_otimizado"], "meses_falha_qualquer_unidade")
+
+            r_sim = cliente.post(
+                "/api/simular",
+                json={
+                    "reservatorios": [
+                        {
+                            "nome": item["nome"],
+                            "cod": item["cod"],
+                            "capacidade": item["capacidade_hm3"],
+                            "est_evap": item["est_evap"],
+                            "vol_inicial": item["capacidade_hm3"] * (item["vol_inicial_percent"] / 100.0),
+                            "demanda": item["demanda_m3s"],
+                            "gatilho": item["gatilho_percent"],
+                            "plano_secas_custom": _curvas_para_plano(item["matriz_curvas"], frac, otim["faixas_nomes"]),
+                        }
+                        for item in otim["reservatorios"]
+                    ],
+                    "modo": modo,
+                    "vazao_conjunta": conj,
+                    "atendimento_transferencia": 100.0,
+                    "divisao_parcial_paralelo": modo == "Paralelo",
+                    "usar_niveis_meta": True,
+                    "mes_inicial": "JAN",
+                    "ano_inicial": 1911,
+                    "mes_final": "DEZ",
+                    "ano_final": 1960,
+                },
+            )
+            self.assertEqual(r_sim.status_code, 200, r_sim.text)
+            sim = r_sim.json()
+            sis_sim = sim["indicadores_sistema"]
+            sis_otim = otim["indicadores_sistema"]
+            self.assertEqual(sis_otim["meses_falha_qualquer_unidade"], sis_sim["meses_falha_qualquer_unidade"])
+            self.assertEqual(sis_otim["meses_falha_simultanea"], sis_sim["meses_falha_simultanea"])
+            self.assertEqual(sis_otim["falhas_sistemicas"], sis_sim["falhas_sistemicas"])
+            self.assertEqual(sis_otim["falhas_por_unidade"], sis_sim["falhas_por_unidade"])
+            self.assertEqual(otim["meses_falha"], sis_sim["meses_falha_qualquer_unidade"])
+            if modo == "Paralelo":
+                self.assertEqual(sis_otim["meses_falha_demanda_conjunta"], sis_sim["meses_falha_demanda_conjunta"])
+
+
+if __name__ == "__main__":
+    unittest.main()
