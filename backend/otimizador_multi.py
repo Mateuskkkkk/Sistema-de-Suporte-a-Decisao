@@ -28,7 +28,7 @@ from pymoo.termination import get_termination
 from optimizer_engine import (
     CACHE_NUMBA,
     _indice_estado,
-    calculo_volume_meta_fast,
+    calculo_volume_meta_cal_fast,
     corrigir_texto_db,
     diferenciar_retiradas_equivalentes,
     dinamica_mensal_fast,
@@ -45,10 +45,14 @@ from otimizador_pareto import (
     escolher_destaques,
 )
 from simulador import (
+    DIAS_MES_CIVIL_REFERENCIA,
+    SEGUNDOS_DIA,
     TOLERANCIA_DEMANDA_HM3,
     TOLERANCIA_FALHA_HM3,
+    fatores_hm3_por_m3s,
     indicadores_desempenho,
     indicadores_sistema,
+    normalizar_calendario_meses,
     normalizar_modo_simulacao,
 )
 
@@ -97,6 +101,7 @@ class BaseMultiPayload(BaseModel):
     nivel_max: float = Field(NIVEL_MAX, ge=0.15, le=0.98)
     seed: Optional[int] = 1
     limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
+    calendario_meses: str = "padrao_30"
 
 
 class SimularMultiPayload(BaseMultiPayload):
@@ -268,9 +273,13 @@ def preparar_dados_multi(payload: BaseMultiPayload):
     if len(datas) < 24:
         raise ValueError("O período selecionado precisa ter pelo menos 24 meses em comum entre os reservatórios.")
 
+    calendario_norm = normalizar_calendario_meses(payload.calendario_meses)
     n_meses = len(datas)
     meses_arr = np.array([m for _, m in datas], dtype=np.int32)
     anos_arr = np.array([a for a, _ in datas], dtype=np.int32)
+    dias_arr, fatores_t = fatores_hm3_por_m3s(anos_arr, meses_arr, calendario_norm)
+    dias_perfil_12 = np.full(12, 30.0, dtype=np.float64) if calendario_norm == "padrao_30" else DIAS_MES_CIVIL_REFERENCIA.copy()
+    fatores_12 = dias_perfil_12 * (SEGUNDOS_DIA / 1e6)
 
     max_cav = max(len(f["cav_vol"]) for f in fisicos)
     cav_vol = np.zeros((n_res, max_cav), dtype=np.float64)
@@ -282,13 +291,13 @@ def preparar_dados_multi(payload: BaseMultiPayload):
     cap_hm3 = np.zeros(n_res, dtype=np.float64)
     vol_ini_hm3 = np.zeros(n_res, dtype=np.float64)
     vol_min_hm3 = np.zeros(n_res, dtype=np.float64)
-    dem_nom_hm3 = np.zeros(n_res, dtype=np.float64)
-    dem_curva_hm3 = np.zeros(n_res, dtype=np.float64)
+    dem_nom_m3s = np.zeros(n_res, dtype=np.float64)
+    dem_curva_12_hm3 = np.zeros((n_res, 12), dtype=np.float64)
     gatilho_pct = np.zeros(n_res, dtype=np.float64)
     aflu_prob = np.zeros((n_res, 12), dtype=np.float64)
     evap_ano = np.zeros((n_res, 12), dtype=np.float64)
 
-    vazao_conj_hm3 = float(payload.vazao_conjunta_m3s) * HM3_POR_M3S
+    vazao_conj_m3s = float(payload.vazao_conjunta_m3s)
     k_shift = int(payload.ninicio) - 1
 
     for r, (item, fis) in enumerate(zip(payload.reservatorios, fisicos)):
@@ -304,29 +313,27 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         if vm_r > float(np.max(fis["cav_vol"])) * (1.0 + 1e-6) + 1e-12:
             raise ValueError(f"O volume mínimo operacional de '{fis['nome']}' excede o limite superior da curva CAV.")
         vol_min_hm3[r] = vm_r
-        dem_nom_hm3[r] = float(item.demanda_m3s) * HM3_POR_M3S
+        dem_nom_m3s[r] = float(item.demanda_m3s)
         gatilho_pct[r] = float(item.gatilho_percent)
 
         # Demanda de referência usada apenas para dar formato sazonal às curvas-guia
         # do reservatório (a simulação acoplada usa sempre a demanda nominal real).
-        # Em Série, o receptor recebe apoio da transferência; além disso, limita-se
-        # a retirada de formato da curva a 4% da capacidade/mês para evitar que
-        # reservatórios pequenos acoplados colapsem todas as curvas para 0%.
         if modo_int == 1 and r < n_res - 1:
-            dem_ref = max(0.0, dem_nom_hm3[r] - vazao_conj_hm3 * (float(payload.atendimento_transferencia) / 100.0))
-        elif modo_int == 1 and r > 0 and dem_nom_hm3[r] <= 0.0:
-            dem_ref = vazao_conj_hm3
+            dem_ref_m3s = max(0.0, dem_nom_m3s[r] - vazao_conj_m3s * (float(payload.atendimento_transferencia) / 100.0))
+        elif modo_int == 1 and r > 0 and dem_nom_m3s[r] <= 0.0:
+            dem_ref_m3s = vazao_conj_m3s
         elif modo_int == 2 and r == 0:
-            dem_ref = dem_nom_hm3[r] + vazao_conj_hm3
-        elif modo_int == 2 and dem_nom_hm3[r] <= 0.0:
-            dem_ref = vazao_conj_hm3
+            dem_ref_m3s = dem_nom_m3s[r] + vazao_conj_m3s
+        elif modo_int == 2 and dem_nom_m3s[r] <= 0.0:
+            dem_ref_m3s = vazao_conj_m3s
         else:
-            dem_ref = dem_nom_hm3[r]
+            dem_ref_m3s = dem_nom_m3s[r]
         limite_formato = max(1e-4, 0.04 * fis["cap_hm3"])
-        dem_curva_hm3[r] = min(max(dem_ref, 1e-4), limite_formato)
+        dem_12_base = np.clip(dem_ref_m3s * fatores_12, 1e-4, limite_formato)
+        dem_curva_12_hm3[r] = np.concatenate([dem_12_base[k_shift:], dem_12_base[:k_shift]])
 
         for t, dt in enumerate(datas):
-            aflu_hm3[r, t] = fis["serie_map"][dt] * HM3_POR_M3S
+            aflu_hm3[r, t] = fis["serie_map"][dt] * fatores_t[t]
             evap_m[r, t] = fis["evap_mensal"][dt[1] - 1] / 1000.0
 
         aflu_p12 = np.zeros(12, dtype=np.float64)
@@ -338,9 +345,10 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         aflu_prob[r] = np.concatenate([aflu_p12[k_shift:], aflu_p12[:k_shift]])
         evap_ano[r] = np.concatenate([evap_12[k_shift:], evap_12[:k_shift]])
 
-    dem_norm_sys_hm3 = float(np.sum(dem_nom_hm3)) + (vazao_conj_hm3 if modo_int == 2 else 0.0)
-    if dem_norm_sys_hm3 <= 0.0:
+    dem_norm_sys_m3s = float(np.sum(dem_nom_m3s)) + (vazao_conj_m3s if modo_int == 2 else 0.0)
+    if dem_norm_sys_m3s <= 0.0:
         raise ValueError("Informe ao menos uma demanda ou vazão conjunta maior que zero.")
+    dem_norm_sys_hm3 = dem_norm_sys_m3s * HM3_POR_M3S
 
     return {
         "n_res": n_res,
@@ -353,6 +361,10 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         "datas": datas,
         "anos_arr": anos_arr,
         "meses_arr": meses_arr,
+        "dias_arr": dias_arr,
+        "fatores_t": fatores_t,
+        "calendario_meses": calendario_norm,
+        "perfil_curva_dias_mes": [int(v) for v in dias_perfil_12.tolist()],
         "fisicos": fisicos,
         "itens": payload.reservatorios,
         "aflu_hm3": aflu_hm3,
@@ -360,8 +372,8 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         "cap_hm3": cap_hm3,
         "vol_ini_hm3": vol_ini_hm3,
         "vol_min_hm3": vol_min_hm3,
-        "dem_nom_hm3": dem_nom_hm3,
-        "dem_curva_hm3": dem_curva_hm3,
+        "dem_nom_m3s": dem_nom_m3s,
+        "dem_curva_12_hm3": dem_curva_12_hm3,
         "gatilho_pct": gatilho_pct,
         "cav_vol": cav_vol,
         "cav_area": cav_area,
@@ -373,11 +385,11 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         "frac_sys_alvo": diferenciar_retiradas_equivalentes(frac_padrao),
         "nivel_min": nivel_min,
         "nivel_max": nivel_max,
-        "vazao_conj_hm3": vazao_conj_hm3,
-        "vazao_conj_m3s": float(payload.vazao_conjunta_m3s),
+        "vazao_conj_m3s": vazao_conj_m3s,
         "atend_transf": float(payload.atendimento_transferencia) / 100.0,
         "atend_transf_pct": float(payload.atendimento_transferencia),
         "divisao_parcial": bool(payload.divisao_parcial_paralelo),
+        "dem_norm_sys_m3s": dem_norm_sys_m3s,
         "dem_norm_sys_hm3": dem_norm_sys_hm3,
         "ninicio": int(payload.ninicio),
         "mes_inicio": int(datas[0][1]),
@@ -390,9 +402,9 @@ def preparar_dados_multi(payload: BaseMultiPayload):
 
 @njit(cache=CACHE_NUMBA)
 def _simular_multi_core(
-    nmetas_all, aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_hm3, gatilho_pct,
+    nmetas_all, aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_m3s, gatilho_pct,
     cav_vol, cav_area, cav_lens, frac_ret, frac_ret_alvo, frac_sys_alvo,
-    modo_int, vazao_conj_hm3, atend_transf, divisao_parcial, meses_arr,
+    modo_int, vazao_conj_m3s, atend_transf, divisao_parcial, meses_arr, fatores_t,
     guardar_detalhes
 ):
     n_res = aflu_hm3.shape[0]
@@ -403,6 +415,7 @@ def _simular_multi_core(
     vol_pos_nat = np.empty(n_res)
     fator = np.empty(n_res)
     idx_est = np.empty(n_res, dtype=np.int32)
+    dem_nom_t = np.empty(n_res)
     dem_final = np.empty(n_res)
     aloc_conj = np.zeros(n_res)
     transf_rec = np.empty(n_res)
@@ -420,12 +433,11 @@ def _simular_multi_core(
     deficit_sys = 0.0
     deficit_quad_sys = 0.0
 
-    dem_norm_sys = 0.0
+    dem_norm_sys_m3s = 0.0
     for r in range(n_res):
-        dem_norm_sys += dem_nom_hm3[r]
+        dem_norm_sys_m3s += dem_nom_m3s[r]
     if modo_int == 2:
-        dem_norm_sys += vazao_conj_hm3
-    inv_dem_norm = 1.0 / dem_norm_sys if dem_norm_sys > 0.0 else 0.0
+        dem_norm_sys_m3s += vazao_conj_m3s
 
     if guardar_detalhes:
         vols_hist = np.empty((n_res, n_meses))
@@ -437,8 +449,13 @@ def _simular_multi_core(
         detalhes = np.empty((1, 1, 1))
 
     for t in range(n_meses):
+        fator_mes = fatores_t[t]
+        vazao_conj_hm3 = vazao_conj_m3s * fator_mes
+        dem_norm_sys = dem_norm_sys_m3s * fator_mes
+        inv_dem_norm = 1.0 / dem_norm_sys if dem_norm_sys > 0.0 else 0.0
         idx_mes = meses_arr[t] - 1
         for r in range(n_res):
+            dem_nom_t[r] = dem_nom_m3s[r] * fator_mes
             inv_cap = 1.0 / cap_hm3[r] if cap_hm3[r] > 0.0 else 0.0
             est = _indice_estado(nmetas_all[r], idx_mes, vols[r] * inv_cap, n_est)
             idx_est[r] = est
@@ -461,7 +478,7 @@ def _simular_multi_core(
                 carga = aloc_conj[r]
                 if carga > 0.0:
                     f_prox = fator[r + 1]
-                    dem_esp_prox = dem_nom_hm3[r + 1] * f_prox
+                    dem_esp_prox = dem_nom_t[r + 1] * f_prox
                     dem_tot_prox = dem_esp_prox + carga * f_prox
                     if vols[r] < vol_gat:
                         disp_prox_tot = vol_pos_nat[r + 1] - vol_min_hm3[r + 1]
@@ -480,7 +497,7 @@ def _simular_multi_core(
                                 aloc_conj[r + 1] += mov
                     elif divisao_parcial and f_prox > 0.0:
                         f_cur = fator[r]
-                        dem_esp_cur = dem_nom_hm3[r] * f_cur
+                        dem_esp_cur = dem_nom_t[r] * f_cur
                         disp_cur = vol_pos_nat[r] - vol_min_hm3[r] - dem_esp_cur
                         if disp_cur < 0.0:
                             disp_cur = 0.0
@@ -496,10 +513,10 @@ def _simular_multi_core(
                                 aloc_conj[r + 1] += mov
 
             for r in range(n_res):
-                dem_final[r] = (dem_nom_hm3[r] + aloc_conj[r]) * fator[r]
+                dem_final[r] = (dem_nom_t[r] + aloc_conj[r]) * fator[r]
         else:
             for r in range(n_res):
-                dem_final[r] = dem_nom_hm3[r] * fator[r]
+                dem_final[r] = dem_nom_t[r] * fator[r]
             for r in range(1, n_res):
                 sender = r
                 receiver = r - 1
@@ -538,7 +555,7 @@ def _simular_multi_core(
                 deficit_sys += dem_final[r] - ret_ef
                 falhou_mes = True
 
-            dem_base_r = dem_nom_hm3[r] + (aloc_conj[r] if modo_int == 2 else 0.0)
+            dem_base_r = dem_nom_t[r] + (aloc_conj[r] if modo_int == 2 else 0.0)
             for k in range(n_est):
                 if dem_base_r > 1e-12:
                     if ret_ef + 1e-9 < dem_base_r * frac_ret_alvo[r, k]:
@@ -558,7 +575,7 @@ def _simular_multi_core(
                 detalhes[r, t, 7] = idx_est[r]
                 detalhes[r, t, 8] = transf_rec[r]
                 detalhes[r, t, 9] = transf_env[r]
-                detalhes[r, t, 10] = dem_nom_hm3[r]
+                detalhes[r, t, 10] = dem_nom_t[r]
                 detalhes[r, t, 11] = aloc_conj[r] if modo_int == 2 else 0.0
                 conj_ap_r = aloc_conj[r] * fator[r] if modo_int == 2 else 0.0
                 detalhes[r, t, 12] = conj_ap_r
@@ -600,7 +617,7 @@ def _simular_multi_core(
 @njit(cache=CACHE_NUMBA)
 def _construir_curvas_multi(
     x_vec, escala, ordenar_por_res, n_res, n_curvas,
-    aflu_prob, evap_ano, dem_curva_hm3, cap_hm3, vol_min_hm3, cav_vol, cav_area, cav_lens, ninicio
+    aflu_prob, evap_ano, dem_curva_12_hm3, cap_hm3, vol_min_hm3, cav_vol, cav_area, cav_lens, ninicio
 ):
     nmetas_all = np.empty((n_res, n_curvas, 12))
     min_folga = 1.0
@@ -624,8 +641,8 @@ def _construir_curvas_multi(
                     min_folga = df
 
         L = cav_lens[r]
-        nm = calculo_volume_meta_fast(
-            niveis, aflu_prob[r], evap_ano[r], dem_curva_hm3[r],
+        nm = calculo_volume_meta_cal_fast(
+            niveis, aflu_prob[r], evap_ano[r], dem_curva_12_hm3[r],
             cap_hm3[r], cav_vol[r, :L], cav_area[r, :L], ninicio, vol_min_hm3[r],
         )
         for j in range(n_curvas):
@@ -649,10 +666,10 @@ def _construir_curvas_multi(
 @njit(parallel=True, cache=CACHE_NUMBA)
 def _avaliar_lote_pso_multi(
     x_matrix, n_res, n_curvas,
-    aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_hm3, dem_curva_hm3, gatilho_pct,
+    aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_m3s, dem_curva_12_hm3, gatilho_pct,
     cav_vol, cav_area, cav_lens, frac_ret_otim, frac_sys_alvo, garantia_req_res,
-    aflu_prob, evap_ano, ninicio, modo_int, vazao_conj_hm3, atend_transf, divisao_parcial,
-    meses_arr, largura_minima
+    aflu_prob, evap_ano, ninicio, modo_int, vazao_conj_m3s, atend_transf, divisao_parcial,
+    meses_arr, fatores_t, largura_minima
 ):
     n_particles = x_matrix.shape[0]
     n_est = garantia_req_res.shape[1]
@@ -660,7 +677,7 @@ def _avaliar_lote_pso_multi(
     for i in prange(n_particles):
         nmetas_all, min_folga, min_meta, min_larg = _construir_curvas_multi(
             x_matrix[i], 0.1, False, n_res, n_curvas,
-            aflu_prob, evap_ano, dem_curva_hm3, cap_hm3, vol_min_hm3, cav_vol, cav_area, cav_lens, ninicio,
+            aflu_prob, evap_ano, dem_curva_12_hm3, cap_hm3, vol_min_hm3, cav_vol, cav_area, cav_lens, ninicio,
         )
         if n_curvas > 1 and min_folga < FOLGA_ENTRE_NIVEIS:
             resultados[i] = 1e7
@@ -672,9 +689,9 @@ def _avaliar_lote_pso_multi(
             resultados[i] = 1e6 + (largura_minima - min_larg) * 1e5
             continue
         _, _, _, _, _, _, garantias_res, _, _, _, _, _ = _simular_multi_core(
-            nmetas_all, aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_hm3, gatilho_pct,
+            nmetas_all, aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_m3s, gatilho_pct,
             cav_vol, cav_area, cav_lens, frac_ret_otim, frac_ret_otim, frac_sys_alvo,
-            modo_int, vazao_conj_hm3, atend_transf, divisao_parcial, meses_arr, False,
+            modo_int, vazao_conj_m3s, atend_transf, divisao_parcial, meses_arr, fatores_t, False,
         )
         erro = 0.0
         for r in range(n_res):
@@ -691,10 +708,10 @@ def _avaliar_lote_pso_multi(
 @njit(parallel=True, cache=CACHE_NUMBA)
 def _avaliar_populacao_pareto_multi(
     X, n_res, n_curvas,
-    aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_hm3, dem_curva_hm3, gatilho_pct,
+    aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_m3s, dem_curva_12_hm3, gatilho_pct,
     cav_vol, cav_area, cav_lens, frac_ret, frac_sys_alvo,
-    aflu_prob, evap_ano, ninicio, modo_int, vazao_conj_hm3, atend_transf, divisao_parcial,
-    meses_arr, largura_minima, modo_gradual
+    aflu_prob, evap_ano, ninicio, modo_int, vazao_conj_m3s, atend_transf, divisao_parcial,
+    meses_arr, fatores_t, largura_minima, modo_gradual
 ):
     n_pop = X.shape[0]
     F = np.empty((n_pop, 2))
@@ -702,16 +719,16 @@ def _avaliar_populacao_pareto_multi(
     for i in prange(n_pop):
         nmetas_all, min_folga, min_meta, min_larg = _construir_curvas_multi(
             X[i], 1.0, True, n_res, n_curvas,
-            aflu_prob, evap_ano, dem_curva_hm3, cap_hm3, vol_min_hm3, cav_vol, cav_area, cav_lens, ninicio,
+            aflu_prob, evap_ano, dem_curva_12_hm3, cap_hm3, vol_min_hm3, cav_vol, cav_area, cav_lens, ninicio,
         )
         G[i, 0] = FOLGA_ENTRE_NIVEIS - min_folga
         G[i, 1] = VOLUME_META_MIN - min_meta
         G[i, 2] = largura_minima - min_larg
 
         falhas_sys, entregue_sys, _, _, def_quad_sys, _, _, _, _, _, _, _ = _simular_multi_core(
-            nmetas_all, aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_hm3, gatilho_pct,
+            nmetas_all, aflu_hm3, evap_m, cap_hm3, vol_ini_hm3, vol_min_hm3, dem_nom_m3s, gatilho_pct,
             cav_vol, cav_area, cav_lens, frac_ret, frac_ret, frac_sys_alvo,
-            modo_int, vazao_conj_hm3, atend_transf, divisao_parcial, meses_arr, False,
+            modo_int, vazao_conj_m3s, atend_transf, divisao_parcial, meses_arr, fatores_t, False,
         )
         F[i, 0] = falhas_sys
         F[i, 1] = def_quad_sys if modo_gradual else -entregue_sys
@@ -722,6 +739,8 @@ def _saidas_de_detalhes_multi(d, detalhes):
     n_res = d["n_res"]
     n_meses = d["n_meses"]
     modo_int = d["modo_int"]
+    fatores_t = d["fatores_t"]
+    dias_arr = d["dias_arr"]
     saidas = []
     for r in range(n_res):
         dem_ap_hm3 = detalhes[r, :, 3]
@@ -732,21 +751,23 @@ def _saidas_de_detalhes_multi(d, detalhes):
         saidas.append({
             "armazenamento_inicial": detalhes[r, :, 0],
             "armazenamento_final": detalhes[r, :, 6],
-            "demanda_solicitada": dem_nom_total_hm3 / HM3_POR_M3S,
-            "demanda_aplicada": dem_ap_hm3 / HM3_POR_M3S,
-            "demanda_atendida": ret_ef_hm3 / HM3_POR_M3S,
-            "retirada_total": (ret_ef_hm3 + detalhes[r, :, 9]) / HM3_POR_M3S,
+            "demanda_solicitada": dem_nom_total_hm3 / fatores_t,
+            "demanda_aplicada": dem_ap_hm3 / fatores_t,
+            "demanda_atendida": ret_ef_hm3 / fatores_t,
+            "retirada_total": (ret_ef_hm3 + detalhes[r, :, 9]) / fatores_t,
             "racionamento": np.clip((1.0 - fator_rac) * 100.0, 0.0, 100.0),
-            "transferencia_recebida": detalhes[r, :, 8] / HM3_POR_M3S,
-            "transferencia_enviada": detalhes[r, :, 9] / HM3_POR_M3S,
+            "transferencia_recebida": detalhes[r, :, 8] / fatores_t,
+            "transferencia_enviada": detalhes[r, :, 9] / fatores_t,
             "evaporacao_hm3": detalhes[r, :, 2],
             "vertimento_hm3": detalhes[r, :, 5],
             "falha": np.where(falha_bool, "Sim", "Não").astype(object),
             "responsavel_conjunta": (detalhes[r, :, 11] > TOLERANCIA_DEMANDA_HM3) if modo_int == 2 else np.zeros(n_meses, dtype=bool),
-            "conjunta_solicitada": detalhes[r, :, 11] / HM3_POR_M3S,
-            "conjunta_aplicada": detalhes[r, :, 12] / HM3_POR_M3S,
-            "conjunta_atendida": detalhes[r, :, 13] / HM3_POR_M3S,
+            "conjunta_solicitada": detalhes[r, :, 11] / fatores_t,
+            "conjunta_aplicada": detalhes[r, :, 12] / fatores_t,
+            "conjunta_atendida": detalhes[r, :, 13] / fatores_t,
             "fonte_complementar": np.zeros(n_meses, dtype=float),
+            "dias_mes": dias_arr.copy(),
+            "fator_hm3_m3s": fatores_t.copy(),
         })
     return saidas
 
@@ -755,11 +776,14 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
     n_res = d["n_res"]
     n_curvas = d["n_curvas"]
     n_meses = d["n_meses"]
+    fatores_t = d["fatores_t"]
+    dias_arr = d["dias_arr"]
+    soma_fatores = float(np.sum(fatores_t))
     x_arr = np.asarray(x_vec, dtype=np.float64)
 
     nmetas_all, _, _, _ = _construir_curvas_multi(
         x_arr, escala, ordenar_por_res, n_res, n_curvas,
-        d["aflu_prob"], d["evap_ano"], d["dem_curva_hm3"], d["cap_hm3"], d["vol_min_hm3"],
+        d["aflu_prob"], d["evap_ano"], d["dem_curva_12_hm3"], d["cap_hm3"], d["vol_min_hm3"],
         d["cav_vol"], d["cav_area"], d["cav_lens"], d["ninicio"],
     )
     (
@@ -767,16 +791,16 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         garantias_sys, garantias_res, falhas_res, entregue_res, vol_min_res, vols_hist, detalhes,
     ) = _simular_multi_core(
         nmetas_all, d["aflu_hm3"], d["evap_m"], d["cap_hm3"], d["vol_ini_hm3"], d["vol_min_hm3"],
-        d["dem_nom_hm3"], d["gatilho_pct"], d["cav_vol"], d["cav_area"], d["cav_lens"],
-        d["frac_ret"], d["frac_ret_otim"], d["frac_sys_alvo"], d["modo_int"], d["vazao_conj_hm3"],
-        d["atend_transf"], d["divisao_parcial"], d["meses_arr"], True,
+        d["dem_nom_m3s"], d["gatilho_pct"], d["cav_vol"], d["cav_area"], d["cav_lens"],
+        d["frac_ret"], d["frac_ret_otim"], d["frac_sys_alvo"], d["modo_int"], d["vazao_conj_m3s"],
+        d["atend_transf"], d["divisao_parcial"], d["meses_arr"], fatores_t, True,
     )
 
     saidas_harmonizadas = _saidas_de_detalhes_multi(d, detalhes)
     lim_col_sys = d.get("limite_colapso_deficit_percent")
     ind_sistema = indicadores_sistema(saidas_harmonizadas, d["modo_rotulo"], limite_colapso_deficit_percent=lim_col_sys)
 
-    demanda_normal_total = d["dem_norm_sys_hm3"] * n_meses
+    demanda_normal_total = float(d["dem_norm_sys_m3s"] * soma_fatores)
     obj_entrega = float(def_quad_sys) if criterio_entrega == "gradual" else -float(entregue_sys)
 
     reservatorios_out = []
@@ -815,13 +839,15 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
             sim_rows = []
             for t in range(n_meses):
                 ano_t, mes_t = d["datas"][t]
+                fator_t = float(fatores_t[t])
                 dem_nom_t = float(saidas_harmonizadas[r]["demanda_solicitada"][t])
-                ret_sol = float(detalhes[r, t, 3] / HM3_POR_M3S)
-                ret_ef = float(detalhes[r, t, 4] / HM3_POR_M3S)
+                ret_sol = float(detalhes[r, t, 3] / fator_t)
+                ret_ef = float(detalhes[r, t, 4] / fator_t)
                 rac_pct = 0.0 if dem_nom_t <= 0 else max(0.0, (1.0 - ret_sol / dem_nom_t) * 100.0)
                 est_idx = int(detalhes[r, t, 7])
                 sim_rows.append({
                     "Data": f"{MESES_ROTULO[mes_t - 1]}/{ano_t}",
+                    "Dias no Mês": int(round(float(dias_arr[t]))),
                     "Armazenamento Inicial": round(float(detalhes[r, t, 0]), 4),
                     "Afluências (hm³/mês)": round(float(detalhes[r, t, 1]), 4),
                     "Evaporação (hm³)": round(float(detalhes[r, t, 2]), 4),
@@ -831,14 +857,14 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
                     "Déficit Planejado (m³/s)": dem_nom_t - ret_sol,
                     "Déficit Não Planejado (m³/s)": ret_sol - ret_ef,
                     "Déficit Total (m³/s)": dem_nom_t - ret_ef,
-                    "Déficit Planejado (hm³)": (dem_nom_t - ret_sol) * HM3_POR_M3S,
-                    "Déficit Não Planejado (hm³)": (ret_sol - ret_ef) * HM3_POR_M3S,
-                    "Déficit Total (hm³)": (dem_nom_t - ret_ef) * HM3_POR_M3S,
+                    "Déficit Planejado (hm³)": (dem_nom_t - ret_sol) * fator_t,
+                    "Déficit Não Planejado (hm³)": (ret_sol - ret_ef) * fator_t,
+                    "Déficit Total (hm³)": (dem_nom_t - ret_ef) * fator_t,
                     "Racionamento (%)": round(rac_pct, 2),
                     "Vertimento (hm³)": round(float(detalhes[r, t, 5]), 4),
                     "Armazenamento Final": round(float(detalhes[r, t, 6]), 4),
-                    "Transferência Recebida (m³/s)": round(float(detalhes[r, t, 8] / HM3_POR_M3S), 6),
-                    "Transferência Enviada (m³/s)": round(float(detalhes[r, t, 9] / HM3_POR_M3S), 6),
+                    "Transferência Recebida (m³/s)": round(float(detalhes[r, t, 8] / fator_t), 6),
+                    "Transferência Enviada (m³/s)": round(float(detalhes[r, t, 9] / fator_t), 6),
                     "Falha": "Sim" if (detalhes[r, t, 3] > TOLERANCIA_DEMANDA_HM3 and detalhes[r, t, 4] + TOLERANCIA_FALHA_HM3 < detalhes[r, t, 3]) else "Não",
                     "Modo Operação": d["nomes_niveis"][est_idx],
                 })
@@ -864,7 +890,7 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         "garantia_percent": round(100.0 * (1.0 - falhas_sys / n_meses), 3),
         "entregue_hm3": round(float(entregue_sys), 4),
         "entregue_percent": round(100.0 * entregue_sys / demanda_normal_total, 3) if demanda_normal_total > 0 else 0.0,
-        "vazao_media_lps": round(1000.0 * entregue_sys / n_meses / HM3_POR_M3S, 2),
+        "vazao_media_lps": round(1000.0 * entregue_sys / soma_fatores, 2) if soma_fatores > 0 else 0.0,
         "deficit_hm3": round(float(deficit_sys), 4),
         "deficit_planejado_hm3": def_plan_sys,
         "deficit_nao_planejado_hm3": def_nplan_sys,
@@ -885,18 +911,19 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
 
 def _referencia_sem_curvas_multi(d, criterio_entrega="gradual"):
     sem_curvas = np.full((d["n_res"], d["n_curvas"], 12), -1.0)
+    soma_fatores = float(np.sum(d["fatores_t"]))
     (
         falhas_sys, entregue_sys, deficit_sys, _, def_quad_sys,
         _, _, _, _, vol_min_res, _, detalhes,
     ) = _simular_multi_core(
         sem_curvas, d["aflu_hm3"], d["evap_m"], d["cap_hm3"], d["vol_ini_hm3"], d["vol_min_hm3"],
-        d["dem_nom_hm3"], d["gatilho_pct"], d["cav_vol"], d["cav_area"], d["cav_lens"],
-        d["frac_ret"], d["frac_ret"], d["frac_sys_alvo"], d["modo_int"], d["vazao_conj_hm3"],
-        d["atend_transf"], d["divisao_parcial"], d["meses_arr"], True,
+        d["dem_nom_m3s"], d["gatilho_pct"], d["cav_vol"], d["cav_area"], d["cav_lens"],
+        d["frac_ret"], d["frac_ret"], d["frac_sys_alvo"], d["modo_int"], d["vazao_conj_m3s"],
+        d["atend_transf"], d["divisao_parcial"], d["meses_arr"], d["fatores_t"], True,
     )
     ind_sistema = indicadores_sistema(_saidas_de_detalhes_multi(d, detalhes), d["modo_rotulo"])
     n_meses = d["n_meses"]
-    demanda_normal_total = d["dem_norm_sys_hm3"] * n_meses
+    demanda_normal_total = float(d["dem_norm_sys_m3s"] * soma_fatores)
     vmin_pct = min(
         100.0 * float(vol_min_res[r]) / float(d["cap_hm3"][r])
         for r in range(d["n_res"]) if d["cap_hm3"][r] > 0
@@ -911,7 +938,7 @@ def _referencia_sem_curvas_multi(d, criterio_entrega="gradual"):
         "garantia_percent": round(100.0 * (1.0 - falhas_sys / n_meses), 3),
         "entregue_hm3": round(float(entregue_sys), 4),
         "entregue_percent": round(100.0 * entregue_sys / demanda_normal_total, 3) if demanda_normal_total > 0 else 0.0,
-        "vazao_media_lps": round(1000.0 * entregue_sys / n_meses / HM3_POR_M3S, 2),
+        "vazao_media_lps": round(1000.0 * entregue_sys / soma_fatores, 2) if soma_fatores > 0 else 0.0,
         "deficit_hm3": round(float(deficit_sys), 4),
         "volume_minimo_percent": round(float(vmin_pct), 2),
         "deficit_quadratico_percent": round(100.0 * float(np.sqrt(def_quad_sys / n_meses)), 4),
@@ -949,12 +976,12 @@ def _simular_pso_multi_generator(payload: SimularMultiPayload):
                 np.ascontiguousarray(x_matrix, dtype=np.float64),
                 d["n_res"], d["n_curvas"],
                 d["aflu_hm3"], d["evap_m"], d["cap_hm3"], d["vol_ini_hm3"], d["vol_min_hm3"],
-                d["dem_nom_hm3"], d["dem_curva_hm3"], d["gatilho_pct"],
+                d["dem_nom_m3s"], d["dem_curva_12_hm3"], d["gatilho_pct"],
                 d["cav_vol"], d["cav_area"], d["cav_lens"],
                 d["frac_ret_otim"], d["frac_sys_alvo"], gar_req_res,
                 d["aflu_prob"], d["evap_ano"], d["ninicio"],
-                d["modo_int"], d["vazao_conj_hm3"], d["atend_transf"], d["divisao_parcial"],
-                d["meses_arr"], larg_min,
+                d["modo_int"], d["vazao_conj_m3s"], d["atend_transf"], d["divisao_parcial"],
+                d["meses_arr"], d["fatores_t"], larg_min,
             )
 
         passos_por_bloco = 5
@@ -989,6 +1016,8 @@ def _simular_pso_multi_generator(payload: SimularMultiPayload):
             "ano_inicio": d["ano_inicio"],
             "mes_fim": d["mes_fim"],
             "ano_fim": d["ano_fim"],
+            "calendario_meses": d["calendario_meses"],
+            "perfil_curva_dias_mes": d["perfil_curva_dias_mes"],
             "capacidade_hm3": float(d["cap_hm3"][0]),
             "referencia_sem_racionamento": referencia,
             **resumo,
@@ -1012,11 +1041,11 @@ class ProblemaMultiNiveisMeta(Problem):
             np.ascontiguousarray(X, dtype=np.float64),
             d["n_res"], d["n_curvas"],
             d["aflu_hm3"], d["evap_m"], d["cap_hm3"], d["vol_ini_hm3"], d["vol_min_hm3"],
-            d["dem_nom_hm3"], d["dem_curva_hm3"], d["gatilho_pct"],
+            d["dem_nom_m3s"], d["dem_curva_12_hm3"], d["gatilho_pct"],
             d["cav_vol"], d["cav_area"], d["cav_lens"], d["frac_ret"], d["frac_sys_alvo"],
             d["aflu_prob"], d["evap_ano"], d["ninicio"],
-            d["modo_int"], d["vazao_conj_hm3"], d["atend_transf"], d["divisao_parcial"],
-            d["meses_arr"], self.largura_minima, self.criterio_entrega == "gradual",
+            d["modo_int"], d["vazao_conj_m3s"], d["atend_transf"], d["divisao_parcial"],
+            d["meses_arr"], d["fatores_t"], self.largura_minima, self.criterio_entrega == "gradual",
         )
         out["F"] = F
         out["G"] = G
@@ -1069,6 +1098,8 @@ def _pareto_multi_generator(payload: ParetoMultiPayload):
             "ano_inicio": d["ano_inicio"],
             "mes_fim": d["mes_fim"],
             "ano_fim": d["ano_fim"],
+            "calendario_meses": d["calendario_meses"],
+            "perfil_curva_dias_mes": d["perfil_curva_dias_mes"],
             "capacidade_hm3": float(d["cap_hm3"][0]),
             "parametros": {
                 "populacao": payload.populacao,
@@ -1076,7 +1107,11 @@ def _pareto_multi_generator(payload: ParetoMultiPayload):
                 "seed": payload.seed,
                 "largura_minima": payload.largura_minima,
                 "criterio_entrega": payload.criterio_entrega,
+                "calendario_meses": d["calendario_meses"],
+                "perfil_curva_dias_mes": d["perfil_curva_dias_mes"],
             },
+            "calendario_meses": d["calendario_meses"],
+            "perfil_curva_dias_mes": d["perfil_curva_dias_mes"],
             "referencia_sem_racionamento": referencia,
             "destaques": escolher_destaques(solucoes),
             "solucoes": solucoes,

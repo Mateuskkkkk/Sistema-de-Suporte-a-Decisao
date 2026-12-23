@@ -301,6 +301,7 @@ def _simular_por_ano(anos_unicos, req, reservatorios, params, sequencias, evapor
         for i, r in enumerate(reservatorios):
             series.append({
                 "nome_reservatorio": r.nome,
+                "anos": np.array([int(str(rot).split("/")[1]) for rot in rotulos], dtype=np.int32),
                 "datas": rotulos,
                 "meses": [pk.MESES_NOME[m - 1] for m in meses_num],
                 "meses_num": meses_num,

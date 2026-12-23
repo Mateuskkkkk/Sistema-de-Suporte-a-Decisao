@@ -37,19 +37,26 @@ from pymoo.termination import get_termination
 from optimizer_engine import (
     CACHE_NUMBA,
     _indice_estado,
+    calculo_volume_meta_cal_fast,
     calculo_volume_meta_fast,
-    carregar_dados_fisicos,
+    carregar_dados_fisicos_com_datas,
     dinamica_mensal_fast,
     engine_simulacao_temporal,
+    engine_simulacao_temporal_cal,
     nomes_faixas,
+    simular_serie_historica_detalhada_cal,
     simular_serie_historica_detalhada_fast,
     simular_serie_historica_fast,
 )
 from simulador import (
+    DIAS_MES_CIVIL_REFERENCIA,
+    SEGUNDOS_DIA,
     TOLERANCIA_DEMANDA_HM3,
     TOLERANCIA_FALHA_HM3,
     calcular_metricas_demanda,
+    fatores_hm3_por_m3s,
     indicadores_desempenho,
+    normalizar_calendario_meses,
 )
 
 router = APIRouter(prefix="/api/otimizador", tags=["otimizador"])
@@ -86,6 +93,7 @@ class ParetoPayload(BaseModel):
     seed: Optional[int] = 1
     limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
     volume_minimo_hm3: float = Field(0.0, ge=0.0)
+    calendario_meses: str = "padrao_30"
 
 
 @njit(cache=CACHE_NUMBA)
@@ -188,6 +196,89 @@ def objetivo_entrega(d, entregue, deficit_quad):
     return float(deficit_quad) if d["criterio_entrega"] == "gradual" else -float(entregue)
 
 
+@njit(cache=CACHE_NUMBA)
+def avaliar_operacao_cal(nmetas, aflu_hm3, evap_serie_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area, mes_inicio, fatores_t, vol_min=0.0):
+    """Versão com fatores mensais variáveis (hm³ por m³/s) para calendário civil."""
+    num_meses = len(aflu_hm3)
+    num_estados = len(ret_vec_m3s)
+    vol = cap_hm3 * 0.5
+    inv_cap = 1.0 / cap_hm3
+    ret_normal_m3s = ret_vec_m3s[0]
+    falhas = 0
+    entregue = 0.0
+    deficit = 0.0
+    racionamento = 0
+    vol_min_obs = vol
+    deficit_quad = 0.0
+    for i in range(num_meses):
+        fator_i = fatores_t[i]
+        idx_mes = (mes_inicio - 1 + i) % 12
+        idx = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
+        solicitada = ret_vec_m3s[idx] * fator_i
+        ret_normal_hm3 = ret_normal_m3s * fator_i
+        if solicitada < ret_normal_hm3 - 1e-12:
+            racionamento += 1
+        vol, efetiva, _, _ = dinamica_mensal_fast(vol, aflu_hm3[i], evap_serie_m[i], solicitada, vol_min, cap_hm3, cav_vol, cav_area)
+        entregue += efetiva
+        if ret_normal_hm3 > 0.0:
+            dif = ret_normal_hm3 - efetiva
+            if dif > 0.0:
+                rel = dif / ret_normal_hm3
+                deficit_quad += rel * rel
+        if solicitada > 1e-12 and efetiva + 1e-9 < solicitada:
+            falhas += 1
+            deficit += solicitada - efetiva
+        if vol < vol_min_obs:
+            vol_min_obs = vol
+    return falhas, entregue, deficit, racionamento, vol_min_obs, deficit_quad
+
+
+@njit(parallel=True, cache=CACHE_NUMBA)
+def _avaliar_populacao_pareto_cal(
+    X, aflu_hm3, evap_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area,
+    aflu_prob, evap_ano, dem_12_hm3, ninicio, mes_inicio, largura_minima, modo_gradual, fatores_t, vol_min=0.0
+):
+    n_pop = X.shape[0]
+    n_var = X.shape[1]
+    F = np.empty((n_pop, 2))
+    G = np.empty((n_pop, 3))
+    for i in prange(n_pop):
+        niveis = np.sort(X[i])
+        nmetas = calculo_volume_meta_cal_fast(
+            niveis, aflu_prob, evap_ano, dem_12_hm3, cap_hm3, cav_vol, cav_area, ninicio, vol_min
+        )
+        folga = 1.0
+        if n_var > 1:
+            folga = niveis[1] - niveis[0]
+            for j in range(1, n_var - 1):
+                df = niveis[j + 1] - niveis[j]
+                if df < folga:
+                    folga = df
+        min_meta = nmetas[0, 0]
+        for r in range(n_var):
+            for c in range(12):
+                if nmetas[r, c] < min_meta:
+                    min_meta = nmetas[r, c]
+        larg = 1.0
+        if n_var >= 2:
+            larg = 1e9
+            for c in range(12):
+                col = np.sort(nmetas[:, c])
+                for r in range(n_var - 1):
+                    dc = col[r + 1] - col[r]
+                    if dc < larg:
+                        larg = dc
+        G[i, 0] = FOLGA_ENTRE_NIVEIS - folga
+        G[i, 1] = VOLUME_META_MIN - min_meta
+        G[i, 2] = largura_minima - larg
+        falhas, entregue, _, _, _, deficit_quad = avaliar_operacao_cal(
+            nmetas, aflu_hm3, evap_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area, mes_inicio, fatores_t, vol_min
+        )
+        F[i, 0] = falhas
+        F[i, 1] = deficit_quad if modo_gradual else -entregue
+    return F, G
+
+
 class ProblemaNiveisMeta(Problem):
     """Variáveis: um nível meta por estado restritivo (ordenados dentro da avaliação)."""
 
@@ -199,32 +290,47 @@ class ProblemaNiveisMeta(Problem):
     def curvas(self, x):
         d = self.d
         niveis = np.sort(np.asarray(x, dtype=float))
-        nmetas = calculo_volume_meta_fast(niveis, d["aflu_prob"], d["evap_ano"], d["dem_total_hm3"], d["cap_hm3"],
-                                          d["cav_vol"], d["cav_area"], d["ninicio"], d.get("vol_min", 0.0))
+        if d["calendario_meses"] == "padrao_30":
+            nmetas = calculo_volume_meta_fast(niveis, d["aflu_prob"], d["evap_ano"], d["dem_total_hm3"], d["cap_hm3"],
+                                              d["cav_vol"], d["cav_area"], d["ninicio"], d.get("vol_min", 0.0))
+        else:
+            nmetas = calculo_volume_meta_cal_fast(niveis, d["aflu_prob"], d["evap_ano"], d["dem_12_hm3"], d["cap_hm3"],
+                                                  d["cav_vol"], d["cav_area"], d["ninicio"], d.get("vol_min", 0.0))
         return niveis, nmetas
 
     def _evaluate(self, X, out, *args, **kwargs):
         d = self.d
-        F, G = _avaliar_populacao_pareto(
-            np.ascontiguousarray(X, dtype=np.float64),
-            d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"],
-            d["cav_vol"], d["cav_area"], d["aflu_prob"], d["evap_ano"],
-            d["dem_total_hm3"], d["ninicio"], d["mes_inicio"],
-            d["largura_minima"], d["criterio_entrega"] == "gradual",
-            d.get("vol_min", 0.0),
-        )
+        if d["calendario_meses"] == "padrao_30":
+            F, G = _avaliar_populacao_pareto(
+                np.ascontiguousarray(X, dtype=np.float64),
+                d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"],
+                d["cav_vol"], d["cav_area"], d["aflu_prob"], d["evap_ano"],
+                d["dem_total_hm3"], d["ninicio"], d["mes_inicio"],
+                d["largura_minima"], d["criterio_entrega"] == "gradual",
+                d.get("vol_min", 0.0),
+            )
+        else:
+            F, G = _avaliar_populacao_pareto_cal(
+                np.ascontiguousarray(X, dtype=np.float64),
+                d["aflu_hm3"], d["evap_m"], d["ret_vec_m3s"], d["cap_hm3"],
+                d["cav_vol"], d["cav_area"], d["aflu_prob"], d["evap_ano"],
+                d["dem_12_hm3"], d["ninicio"], d["mes_inicio"],
+                d["largura_minima"], d["criterio_entrega"] == "gradual",
+                d["fatores_t"], d.get("vol_min", 0.0),
+            )
         out["F"] = F
         out["G"] = G
 
 
 def preparar_dados(payload: ParetoPayload):
+    calendario_norm = normalizar_calendario_meses(payload.calendario_meses)
     if not 2 <= int(payload.quantidade_faixas) <= 4:
         raise ValueError("A quantidade de níveis deve estar entre 2 e 4.")
     if len(payload.frac_durb) != payload.quantidade_faixas or len(payload.frac_dsup) != payload.quantidade_faixas:
         raise ValueError("Informe uma fração de retirada para cada nível.")
     if payload.durb_m3s + payload.dsupl_m3s <= 0:
         raise ValueError("Informe uma demanda maior que zero.")
-    aflu, evap, cap_hm3, cav_vol, cav_area = carregar_dados_fisicos(
+    aflu, evap, cap_hm3, cav_vol, cav_area, anos_serie, meses = carregar_dados_fisicos_com_datas(
         payload.reservatorio, payload.mes_inicio, payload.ano_inicio, payload.mes_fim, payload.ano_fim)
     vol_min = float(payload.volume_minimo_hm3 or 0.0)
     if not (0.0 <= vol_min <= float(cap_hm3) * (1.0 + 1e-9) + 1e-12):
@@ -233,11 +339,15 @@ def preparar_dados(payload: ParetoPayload):
         raise ValueError("O volume mínimo operacional excede o limite superior da curva CAV.")
     if len(aflu) < 24:
         raise ValueError("O período escolhido precisa ter pelo menos 24 meses de vazões.")
-    aflu_hm3 = aflu * HM3_POR_M3S
+    dias_arr, fatores_t = fatores_hm3_por_m3s(anos_serie, meses, calendario_norm)
+    aflu_hm3 = aflu * fatores_t
     evap_m = evap / 1000.0
-    ret_vec_hm3 = (payload.durb_m3s * HM3_POR_M3S * np.array(payload.frac_durb, dtype=float)
-                   + payload.dsupl_m3s * HM3_POR_M3S * np.array(payload.frac_dsup, dtype=float))
-    meses = np.array([(payload.mes_inicio - 1 + i) % 12 + 1 for i in range(len(aflu_hm3))])
+    ret_vec_m3s = (payload.durb_m3s * np.array(payload.frac_durb, dtype=float)
+                   + payload.dsupl_m3s * np.array(payload.frac_dsup, dtype=float))
+    ret_vec_hm3 = ret_vec_m3s * HM3_POR_M3S
+    dem_nom_m3s = float(payload.durb_m3s + payload.dsupl_m3s)
+    dias_perfil_12 = np.full(12, 30.0, dtype=float) if calendario_norm == "padrao_30" else DIAS_MES_CIVIL_REFERENCIA.copy()
+    dem_12_base = dem_nom_m3s * (dias_perfil_12 * (SEGUNDOS_DIA / 1e6))
     aflu_prob_12, evap_ano_12 = np.zeros(12), np.zeros(12)
     for m in range(1, 13):
         sel = meses == m
@@ -246,7 +356,9 @@ def preparar_dados(payload: ParetoPayload):
     k = payload.ninicio - 1
     return {
         "aflu_hm3": aflu_hm3, "evap_m": evap_m, "cap_hm3": float(cap_hm3), "cav_vol": cav_vol, "cav_area": cav_area,
-        "ret_vec_hm3": ret_vec_hm3, "dem_total_hm3": (payload.durb_m3s + payload.dsupl_m3s) * HM3_POR_M3S,
+        "ret_vec_hm3": ret_vec_hm3, "ret_vec_m3s": ret_vec_m3s,
+        "dem_total_hm3": dem_nom_m3s * HM3_POR_M3S,
+        "dem_12_hm3": np.concatenate([dem_12_base[k:], dem_12_base[:k]]),
         "aflu_prob": np.concatenate([aflu_prob_12[k:], aflu_prob_12[:k]]),
         "evap_ano": np.concatenate([evap_ano_12[k:], evap_ano_12[:k]]),
         "ninicio": int(payload.ninicio), "mes_inicio": int(payload.mes_inicio),
@@ -260,6 +372,10 @@ def preparar_dados(payload: ParetoPayload):
         "criterio_entrega": payload.criterio_entrega,
         "limite_colapso_deficit_percent": payload.limite_colapso_deficit_percent,
         "vol_min": vol_min,
+        "calendario_meses": calendario_norm,
+        "fatores_t": fatores_t,
+        "dias_arr": dias_arr,
+        "perfil_curva_dias_mes": [int(v) for v in dias_perfil_12.tolist()],
     }
 
 
@@ -267,19 +383,28 @@ def descrever_solucao(problema, x, nomes):
     d = problema.d
     vol_min_cfg = float(d.get("vol_min", 0.0))
     niveis, nmetas = problema.curvas(x)
-    falhas, entregue, deficit, racionamento, vol_min, deficit_quad = avaliar_operacao(
-        nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], vol_min_cfg)
-    garantias = engine_simulacao_temporal(nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"],
-                                          d["cav_vol"], d["cav_area"], d["mes_inicio"], vol_min_cfg)
-    det = simular_serie_historica_detalhada_fast(
-        nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], vol_min_cfg
-    )
+    if d["calendario_meses"] == "padrao_30":
+        falhas, entregue, deficit, racionamento, vol_min, deficit_quad = avaliar_operacao(
+            nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], vol_min_cfg)
+        garantias = engine_simulacao_temporal(nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"],
+                                              d["cav_vol"], d["cav_area"], d["mes_inicio"], vol_min_cfg)
+        det = simular_serie_historica_detalhada_fast(
+            nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], vol_min_cfg
+        )
+    else:
+        falhas, entregue, deficit, racionamento, vol_min, deficit_quad = avaliar_operacao_cal(
+            nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_m3s"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], d["fatores_t"], vol_min_cfg)
+        garantias = engine_simulacao_temporal_cal(nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_m3s"], d["cap_hm3"],
+                                                  d["cav_vol"], d["cav_area"], d["mes_inicio"], d["fatores_t"], vol_min_cfg)
+        det = simular_serie_historica_detalhada_cal(
+            nmetas, d["aflu_hm3"], d["evap_m"], d["ret_vec_m3s"], d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], d["fatores_t"], vol_min_cfg
+        )
     n = len(d["aflu_hm3"])
-    fatores_arr = np.full(n, HM3_POR_M3S, dtype=float)
+    fatores_arr = d["fatores_t"]
     dem_nom_m3s = float(d["durb_m3s"] + d["dsupl_m3s"])
     dem_nom_arr = np.full(n, dem_nom_m3s, dtype=float)
-    dem_ap_arr = det[:, 3] / HM3_POR_M3S
-    dem_at_arr = det[:, 4] / HM3_POR_M3S
+    dem_ap_arr = det[:, 3] / fatores_arr
+    dem_at_arr = det[:, 4] / fatores_arr
     est_arr = det[:, 7].astype(int)
     falha_arr = np.where((det[:, 3] > TOLERANCIA_DEMANDA_HM3) & (det[:, 4] + TOLERANCIA_FALHA_HM3 < det[:, 3]), "Sim", "Não").astype(object)
     rac_arr = np.where(dem_nom_arr > 0, np.maximum(0.0, (1.0 - dem_ap_arr / np.where(dem_nom_arr > 0, dem_nom_arr, 1.0)) * 100.0), 0.0)
@@ -307,7 +432,8 @@ def descrever_solucao(problema, x, nomes):
             m_u["rateio_escassez"] = "proporcional_a_demanda_autorizada_do_estado"
             ind_por_uso[uso_nome] = m_u
 
-    demanda_normal = d["ret_vec_hm3"][0] * n
+    soma_fatores = float(np.sum(fatores_arr))
+    demanda_normal = float(d["ret_vec_m3s"][0] * soma_fatores)
     return {
         "niveis_meta": niveis[::-1].tolist(),
         "matriz_curvas": nmetas[::-1].tolist(),
@@ -316,7 +442,7 @@ def descrever_solucao(problema, x, nomes):
         "garantia_percent": round(100.0 * (1 - falhas / n), 3),
         "entregue_hm3": round(float(entregue), 4),
         "entregue_percent": round(100.0 * entregue / demanda_normal, 3) if demanda_normal > 0 else 0.0,
-        "vazao_media_lps": round(1000.0 * entregue / n / HM3_POR_M3S, 2),
+        "vazao_media_lps": round(1000.0 * entregue / soma_fatores, 2) if soma_fatores > 0 else 0.0,
         "deficit_hm3": round(float(deficit), 4),
         "deficit_planejado_hm3": ind["deficit_planejado_hm3"],
         "deficit_nao_planejado_hm3": ind["deficit_nao_planejado_hm3"],
@@ -376,15 +502,20 @@ def pareto_generator(payload: ParetoPayload):
         d = problema.d
         # curvas abaixo de zero: nem o reservatório vazio entra em racionamento
         sem_curvas = np.full((len(d["ret_vec_hm3"]) - 1, 12), -1.0)
-        f_ref, e_ref, def_ref, _, vmin_ref, dq_ref = avaliar_operacao(sem_curvas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"],
-                                                               d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], d.get("vol_min", 0.0))
+        if d["calendario_meses"] == "padrao_30":
+            f_ref, e_ref, def_ref, _, vmin_ref, dq_ref = avaliar_operacao(sem_curvas, d["aflu_hm3"], d["evap_m"], d["ret_vec_hm3"],
+                                                                   d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], d.get("vol_min", 0.0))
+        else:
+            f_ref, e_ref, def_ref, _, vmin_ref, dq_ref = avaliar_operacao_cal(sem_curvas, d["aflu_hm3"], d["evap_m"], d["ret_vec_m3s"],
+                                                                   d["cap_hm3"], d["cav_vol"], d["cav_area"], d["mes_inicio"], d["fatores_t"], d.get("vol_min", 0.0))
         n = len(d["aflu_hm3"])
+        soma_fatores = float(np.sum(d["fatores_t"]))
         referencia = {
             "meses_falha": int(f_ref),
             "garantia_percent": round(100.0 * (1 - f_ref / n), 3),
             "entregue_hm3": round(float(e_ref), 4),
-            "entregue_percent": round(100.0 * e_ref / (d["ret_vec_hm3"][0] * n), 3),
-            "vazao_media_lps": round(1000.0 * e_ref / n / HM3_POR_M3S, 2),
+            "entregue_percent": round(100.0 * e_ref / (d["ret_vec_m3s"][0] * soma_fatores), 3),
+            "vazao_media_lps": round(1000.0 * e_ref / soma_fatores, 2),
             "deficit_hm3": round(float(def_ref), 4),
             "volume_minimo_percent": round(100.0 * vmin_ref / d["cap_hm3"], 2),
             "deficit_quadratico_percent": round(100.0 * np.sqrt(dq_ref / n), 4),
@@ -402,6 +533,8 @@ def pareto_generator(payload: ParetoPayload):
             "mes_inicio": int(payload.mes_inicio),
             "ano_inicio": int(payload.ano_inicio),
             "capacidade_hm3": problema.d["cap_hm3"],
+            "calendario_meses": d["calendario_meses"],
+            "perfil_curva_dias_mes": d["perfil_curva_dias_mes"],
             "volume_minimo_hm3": round(float(problema.d.get("vol_min", 0.0)), 6),
             "volume_minimo_percent_capacidade": round(100.0 * float(problema.d.get("vol_min", 0.0)) / float(problema.d["cap_hm3"]), 4) if problema.d["cap_hm3"] > 0 else 0.0,
             "demanda_normal_lps": round(1000.0 * problema.d["ret_vec_hm3"][0] / HM3_POR_M3S, 3),

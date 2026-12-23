@@ -456,5 +456,176 @@ class Item4VolumeMinimoOperacionalTests(unittest.TestCase):
         self.assertAlmostEqual(ev["volume_minimo_hm3"], 3.0, places=6)
 
 
+class Item5CalendarioCivilTests(unittest.TestCase):
+    def test_fatores_jan_fev_mar_ano_comum_e_bissexto(self):
+        # Ano comum (2023): 31, 28, 31
+        dias_23, fat_23 = simulador.fatores_hm3_por_m3s([2023, 2023, 2023], [1, 2, 3], "civil_real")
+        np.testing.assert_array_equal(dias_23, [31.0, 28.0, 31.0])
+        np.testing.assert_allclose(fat_23, [2.6784, 2.4192, 2.6784], atol=1e-12)
+
+        # Ano bissexto (2024): 31, 29, 31
+        dias_24, fat_24 = simulador.fatores_hm3_por_m3s([2024, 2024, 2024], [1, 2, 3], "civil_real")
+        np.testing.assert_array_equal(dias_24, [31.0, 29.0, 31.0])
+        np.testing.assert_allclose(fat_24, [2.6784, 2.5056, 2.6784], atol=1e-12)
+
+        # Confere conversão na simulação com 1 m³/s constante
+        s_23 = _serie_sintetica("A", [1.0, 1.0, 1.0], anos=[2023, 2023, 2023], meses_num=[1, 2, 3])
+        s_24 = _serie_sintetica("A", [1.0, 1.0, 1.0], anos=[2024, 2024, 2024], meses_num=[1, 2, 3])
+        p = _param_sintetico("1", 50.0, 0.0, 0.0)
+        out_23 = simulador.simular_sistema_n([s_23], [p], "Individual", 0.0, calendario_meses="civil_real")[0]
+        out_24 = simulador.simular_sistema_n([s_24], [p], "Individual", 0.0, calendario_meses="civil_real")[0]
+        np.testing.assert_allclose(out_23["armazenamento_final"], np.cumsum([2.6784, 2.4192, 2.6784]), atol=1e-12)
+        np.testing.assert_allclose(out_24["armazenamento_final"], np.cumsum([2.6784, 2.5056, 2.6784]), atol=1e-12)
+        np.testing.assert_array_equal(out_23["dias_mes"], [31.0, 28.0, 31.0])
+        np.testing.assert_array_equal(out_24["dias_mes"], [31.0, 29.0, 31.0])
+
+    def test_inicio_fora_de_janeiro_balanco_evap_e_transferencia(self):
+        # Jul/2023 a Jun/2024 (inclui fev/2024 bissexto => 366 dias no ano)
+        anos = [2023] * 6 + [2024] * 6
+        meses_num = list(range(7, 13)) + list(range(1, 7))
+        evap_mm = np.full(12, 150.0)  # 150 mm/mês = 0.15 m/mês, NÃO deve ser multiplicado por dias
+        area_km2 = 2.0
+        s_rec = _serie_sintetica("Rec", np.full(12, 0.2), anos=anos, meses_num=meses_num, evap_mm=evap_mm)
+        s_doa = _serie_sintetica("Doa", np.full(12, 0.5), anos=anos, meses_num=meses_num, evap_mm=evap_mm)
+        p_rec = _param_sintetico("1", 50.0, 5.0, 0.4, gatilho=80.0, area_const=area_km2)
+        p_doa = _param_sintetico("2", 50.0, 25.0, 0.1, area_const=area_km2)
+
+        saidas = simulador.simular_sistema_n(
+            [s_rec, s_doa], [p_rec, p_doa], "Série", 0.3, calendario_meses="civil_real"
+        )
+        _, fatores = simulador.fatores_hm3_por_m3s(anos, meses_num, "civil_real")
+        self.assertAlmostEqual(float(np.sum(saidas[0]["dias_mes"])), 366.0, places=9)
+
+        for saida, serie in zip(saidas, (s_rec, s_doa)):
+            # Evaporação mensal = área (2 km²) * lâmina (0.15 m) = 0.30 hm³, independente da duração do mês
+            np.testing.assert_allclose(saida["evaporacao_hm3"], np.full(12, area_km2 * 0.15), atol=1e-12)
+            # Balanço de massa mensal e anual (retirada_total já inclui transferencia_enviada)
+            aflu_hm3 = serie["vazoes_m3s"] * fatores
+            ret_hm3 = saida["retirada_total"] * fatores
+            tr_rec_hm3 = saida["transferencia_recebida"] * fatores
+            res_mensal = saida["armazenamento_final"] - (
+                saida["armazenamento_inicial"] + aflu_hm3 + tr_rec_hm3
+                - ret_hm3 - saida["evaporacao_hm3"] - saida["vertimento_hm3"]
+            )
+            self.assertLess(float(np.max(np.abs(res_mensal))), 1e-9)
+            delta_anual = float(saida["armazenamento_final"][-1] - saida["armazenamento_inicial"][0])
+            fluxo_anual = float(np.sum(
+                aflu_hm3 + tr_rec_hm3 - ret_hm3 - saida["evaporacao_hm3"] - saida["vertimento_hm3"]
+            ))
+            self.assertLess(abs(delta_anual - fluxo_anual), 1e-9)
+
+        # Conservação da transferência entre doador e receptor
+        np.testing.assert_allclose(
+            saidas[0]["transferencia_recebida"] * fatores,
+            saidas[1]["transferencia_enviada"] * fatores,
+            atol=1e-12,
+        )
+        self.assertGreater(float(np.sum(saidas[0]["transferencia_recebida"])), 0.0)
+
+    def test_padrao_30_preserva_referencia_e_civil_real_nos_endpoints(self):
+        cliente = TestClient(main.app)
+
+        # Rejeita calendário inválido
+        r_inv = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": "61", "capacidade": 21.3, "est_evap": "9",
+                "vol_inicial": 10.65, "demanda": 0.25, "gatilho": 0.0,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0, "calendario_meses": "invalido",
+            "mes_inicial": "JAN", "ano_inicial": 1911, "mes_final": "DEZ", "ano_final": 1915,
+        })
+        self.assertEqual(r_inv.status_code, 422, r_inv.text)
+
+        # padrao_30 reproduz Mundaú (1911-2021, 50% vol_ini, 250 L/s): 142 falhas e Q100 ~ 142.8 L/s
+        mundau_info = next(r for r in main.listar_reservatorios() if r["CORPO"] == "Mundaú")
+        cap_m = float(mundau_info["capacidade_hm3"])
+        r_sim_30 = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": str(mundau_info["COD"]), "capacidade": cap_m,
+                "est_evap": str(mundau_info["Est. Evap."]),
+                "vol_inicial": cap_m * 0.5, "demanda": 0.25, "gatilho": 0.0,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0, "calendario_meses": "padrao_30",
+            "mes_inicial": "JAN", "ano_inicial": 1911, "mes_final": "DEZ", "ano_final": 2021,
+        })
+        self.assertEqual(r_sim_30.status_code, 200, r_sim_30.text)
+        j30 = r_sim_30.json()
+        self.assertEqual(j30["calendario_meses"], "padrao_30")
+        self.assertEqual(j30["resultados"][0]["indicadores"]["meses_falha"], 142)
+
+        # civil_real em /api/simular
+        r_sim_cal = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": "61", "capacidade": 21.3, "est_evap": "9",
+                "vol_inicial": 10.65, "demanda": 0.25, "gatilho": 0.0,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0, "calendario_meses": "civil_real",
+            "mes_inicial": "JAN", "ano_inicial": 2023, "mes_final": "DEZ", "ano_final": 2024,
+        })
+        self.assertEqual(r_sim_cal.status_code, 200, r_sim_cal.text)
+        jcal = r_sim_cal.json()
+        self.assertEqual(jcal["calendario_meses"], "civil_real")
+        dados = jcal["resultados"][0]["dados"]
+        self.assertEqual([d["Dias no Mês"] for d in dados[:3]], [31, 28, 31])
+        self.assertEqual([d["Dias no Mês"] for d in dados[12:15]], [31, 29, 31])
+
+        # /api/vazoes/permanencia
+        p30 = cliente.post("/api/vazoes/permanencia", json={
+            "reservatorio": "Mundaú", "vol_inicial_percent": 50.0, "calendario_meses": "padrao_30",
+        }).json()
+        pcal = cliente.post("/api/vazoes/permanencia", json={
+            "reservatorio": "Mundaú", "vol_inicial_percent": 50.0, "calendario_meses": "civil_real",
+        }).json()
+        self.assertAlmostEqual(p30["destaques"]["Q100"]["vazao_m3s"], 0.1428, places=3)
+        self.assertEqual(pcal["calendario_meses"], "civil_real")
+        self.assertGreater(pcal["destaques"]["Q100"]["vazao_m3s"], 0.0)
+
+        # /api/otimizador/simular (PSO)
+        ev_pso = _ler_evento_final(cliente.post("/api/otimizador/simular", json={
+            "reservatorio": "Mundaú", "durb_m3s": 0.25, "dsupl_m3s": 0.0, "frac_durb": [1, 1, 0.8, 0.5],
+            "frac_dsup": [1, 0.8, 0.5, 0], "garantia_req": [0.90, 0.95, 0.98, 1.0],
+            "ninicio": 7, "iters": 10, "ano_inicio": 1980, "ano_fim": 2021,
+            "calendario_meses": "civil_real",
+        }))
+        self.assertEqual(ev_pso["status"], "sucesso", ev_pso)
+        self.assertEqual(ev_pso["calendario_meses"], "civil_real")
+        self.assertEqual(ev_pso["simulacao_historica"][0]["Dias no Mês"], 31)
+
+        # /api/otimizador/pareto (NSGA-II)
+        ev_par = _ler_evento_final(cliente.post("/api/otimizador/pareto", json={
+            "reservatorio": "Mundaú", "durb_m3s": 0.25, "frac_durb": [1, 1, 0.8, 0.5],
+            "frac_dsup": [1, 0.8, 0.5, 0], "ninicio": 7, "seed": 1,
+            "populacao": 20, "geracoes": 5, "ano_inicio": 1980, "ano_fim": 2021,
+            "calendario_meses": "civil_real",
+        }))
+        self.assertEqual(ev_par["status"], "sucesso", ev_par)
+        self.assertEqual(ev_par["calendario_meses"], "civil_real")
+
+        # /api/otimizador/multi/simular e /api/otimizador/multi/pareto
+        base_multi = {
+            "cenario_id": "cal-multi",
+            "modo": "Série",
+            "vazao_conjunta_m3s": 0.5,
+            "atendimento_transferencia": 100.0,
+            "reservatorios": [
+                {"nome": "Quixeramobim", "demanda_m3s": 0.342, "vol_inicial_percent": 50.0, "gatilho_percent": 30.0},
+                {"nome": "Fogareiro", "demanda_m3s": 0.272, "vol_inicial_percent": 50.0, "gatilho_percent": 0.0},
+            ],
+            "prob": 0.25, "ninicio": 7, "mes_inicio": 1, "ano_inicio": 1980, "mes_fim": 12, "ano_fim": 2019,
+            "frac_durb": [1.0, 0.9, 0.7, 0.5], "quantidade_faixas": 4, "calendario_meses": "civil_real",
+        }
+        ev_mp = _ler_evento_final(cliente.post("/api/otimizador/multi/simular", json={
+            **base_multi, "iters": 10, "garantia_req": [0.90, 0.95, 0.98, 1.0],
+        }))
+        self.assertEqual(ev_mp["status"], "sucesso", ev_mp)
+        self.assertEqual(ev_mp["calendario_meses"], "civil_real")
+
+        ev_mpar = _ler_evento_final(cliente.post("/api/otimizador/multi/pareto", json={
+            **base_multi, "populacao": 20, "geracoes": 5, "seed": 1,
+        }))
+        self.assertEqual(ev_mpar["status"], "sucesso", ev_mpar)
+        self.assertEqual(ev_mpar["calendario_meses"], "civil_real")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ from otimizador_pareto import router as pareto_router
 from otimizador_multi import router as multi_otimizador_router
 from relatorio_pdf import gerar_relatorio_pdf
 from simulador import (  # noqa: F401  (reexportados para os testes e scripts)
+    CALENDARIOS_MESES,
     FOGAREIRO_QUIXERAMOBIM_CENARIO_1,
     FOGAREIRO_QUIXERAMOBIM_CENARIO_1_ID,
     HM3_POR_M3S,
@@ -29,8 +30,10 @@ from simulador import (  # noqa: F401  (reexportados para os testes e scripts)
     buscar_vazao_por_garantia,
     estado_fogareiro_quixeramobim,
     faixas_fogareiro_quixeramobim_percentuais,
+    fatores_hm3_por_m3s,
     indicadores_desempenho,
     indicadores_sistema,
+    normalizar_calendario_meses,
     normalizar_modo_simulacao,
     simular_sistema_n,
 )
@@ -200,6 +203,7 @@ class SimulacaoRequest(BaseModel):
     usar_vazao_incremental: bool = False
     propagar_vertimento_serie: bool = False
     limite_colapso_deficit_percent: Optional[float] = None
+    calendario_meses: str = "padrao_30"
 
     @model_validator(mode="after")
     def validar(self):
@@ -222,6 +226,10 @@ class SimulacaoRequest(BaseModel):
             erros.append("O percentual da afluência deve estar entre 0 e 500%.")
         if self.limite_colapso_deficit_percent is not None and not (0.0 <= float(self.limite_colapso_deficit_percent) <= 100.0):
             erros.append("O limite de colapso operacional deve estar entre 0 e 100%.")
+        try:
+            self.calendario_meses = normalizar_calendario_meses(self.calendario_meses)
+        except ValueError as err:
+            erros.append(str(err))
         if self.cenario_hidrologico == "seca_repetida":
             if self.seca_ano_inicial is None or self.seca_ano_final is None:
                 erros.append("Informe os anos inicial e final da seca a repetir.")
@@ -243,6 +251,7 @@ class VazoesBaseRequest(BaseModel):
 class PermanenciaRequest(VazoesBaseRequest):
     vol_inicial_percent: float = 100.0
     volume_minimo_hm3: float = 0.0
+    calendario_meses: str = "padrao_30"
 
 
 # ---------------------------------------------------------------------------
@@ -799,6 +808,7 @@ def montar_registros_simulador(serie, saida, modo_id, limite_colapso_deficit_per
     registros = []
     n = len(serie["datas"])
     fatores_t = np.asarray(saida.get("fator_hm3_m3s", np.full(n, HM3_POR_M3S, dtype=float)), dtype=float)
+    dias_arr = np.asarray(saida.get("dias_mes", np.full(n, 30.0, dtype=float)), dtype=float)
     frac_min_col = None if limite_colapso_deficit_percent is None else (1.0 - float(limite_colapso_deficit_percent) / 100.0)
     for i, data in enumerate(serie["datas"]):
         fator_i = float(fatores_t[i])
@@ -816,6 +826,7 @@ def montar_registros_simulador(serie, saida, modo_id, limite_colapso_deficit_per
             "nome_reservatorio": serie["nome_reservatorio"],
             "Ano": int(serie["anos"][i]),
             "Mês": serie["meses"][i],
+            "Dias no Mês": int(round(float(dias_arr[i]))),
             "Vazão (m³/s)": float(serie["vazoes_m3s"][i]),
             "Ordem_Mês": int(serie["meses_num"][i]),
             "Data": data,
@@ -902,6 +913,7 @@ def processar_simulacao_api(req: SimulacaoRequest):
             cenario_hidrossistema_ativo,
             divisao_parcial_paralelo=req.divisao_parcial_paralelo,
             propagar_vertimento_serie=req.propagar_vertimento_serie,
+            calendario_meses=req.calendario_meses,
         )
     except ValueError as erro:
         raise HTTPException(status_code=400, detail=str(erro))
@@ -933,6 +945,13 @@ def processar_simulacao_api(req: SimulacaoRequest):
             saidas, req.modo, limite_colapso_deficit_percent=req.limite_colapso_deficit_percent
         ),
         "limite_colapso_deficit_percent": req.limite_colapso_deficit_percent,
+        "calendario_meses": req.calendario_meses,
+        "unidades": {"vazao": "m³/s", "volume": "hm³", "evaporacao": "mm/mês"},
+        "base_reamostragem": (
+            "vazao_media_m3s_com_calendario_simulado"
+            if req.cenario_hidrologico in {"seca_repetida", "reamostragem_anual"}
+            else None
+        ),
         "cenario_hidrossistema": cenario_hidrossistema_ativo,
         "usar_vazao_incremental": req.usar_vazao_incremental,
         "propagar_vertimento_serie": bool(req.propagar_vertimento_serie and modo_id == "serie"),
@@ -1003,6 +1022,10 @@ def vazao_para_hm3_mes(vazao_m3s: float) -> float:
 
 @app.post("/api/vazoes/permanencia")
 def calcular_permanencias_api(req: PermanenciaRequest):
+    try:
+        calendario_norm = normalizar_calendario_meses(req.calendario_meses)
+    except ValueError as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
     df = carregar_serie_vazoes(req.reservatorio, req.mes_inicial, req.ano_inicial, req.mes_final, req.ano_final)
     params = carregar_parametros_regularizacao(req.reservatorio)
     vol_min = float(req.volume_minimo_hm3 or 0.0)
@@ -1011,14 +1034,19 @@ def calcular_permanencias_api(req: PermanenciaRequest):
     if vol_min > float(np.max(params["cav_vol"])) * (1.0 + 1e-6) + 1e-12:
         raise HTTPException(status_code=400, detail="O volume mínimo operacional excede o limite superior da curva CAV.")
     valores_m3s = df["Vazão (m³/s)"].astype(float).to_numpy()
-    aflu_hm3 = valores_m3s * 2.592
-    evap_m = np.array([params["evap_mm"][int(m) - 1] / 1000.0 for m in df["mes_num"].astype(int).to_numpy()], dtype=float)
+    anos_arr = df["Data"].dt.year.to_numpy(dtype=np.int32)
+    meses_arr = df["mes_num"].astype(int).to_numpy()
+    _, fatores_t = fatores_hm3_por_m3s(anos_arr, meses_arr, calendario_norm)
+    fator_medio = float(np.mean(fatores_t))
+    aflu_hm3 = valores_m3s * fatores_t
+    evap_m = np.array([params["evap_mm"][int(m) - 1] / 1000.0 for m in meses_arr], dtype=float)
+    fatores_arg = None if calendario_norm == "padrao_30" else fatores_t
 
     resultados = []
     for q in range(1, 101):
         vazao, garantia_obtida, falhas = buscar_vazao_por_garantia(
             q / 100.0, aflu_hm3, evap_m, params["cap_hm3"], params["cav_vol"], params["cav_area"], req.vol_inicial_percent,
-            vol_min=vol_min,
+            vol_min=vol_min, fatores_t=fatores_arg,
         )
         resultados.append({
             "referencia": f"Q{q}",
@@ -1027,7 +1055,7 @@ def calcular_permanencias_api(req: PermanenciaRequest):
             "falhas": falhas,
             "meses": int(len(df)),
             "vazao_m3s": round(vazao, 6),
-            "vazao_hm3_mes": round(vazao_para_hm3_mes(vazao), 6),
+            "vazao_hm3_mes": round(float(vazao) * fator_medio, 6),
         })
 
     destaques = {row["referencia"]: row for row in resultados if row["referencia"] in {"Q100", "Q99", "Q98", "Q95", "Q90"}}
@@ -1044,6 +1072,7 @@ def calcular_permanencias_api(req: PermanenciaRequest):
             "meses": int(len(df)),
         },
         "volume_inicial_percent": req.vol_inicial_percent,
+        "calendario_meses": calendario_norm,
         "volume_minimo_hm3": round(vol_min, 6),
         "volume_minimo_percent_capacidade": round(100.0 * vol_min / params["cap_hm3"], 4) if params["cap_hm3"] > 0 else 0.0,
         "capacidade_hm3": round(float(params["cap_hm3"]), 6),

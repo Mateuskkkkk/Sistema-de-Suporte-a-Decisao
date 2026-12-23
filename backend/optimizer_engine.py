@@ -42,6 +42,7 @@ class SimularPayload(BaseModel):
     seed: Optional[int] = None
     limite_colapso_deficit_percent: Optional[float] = None
     volume_minimo_hm3: float = 0.0
+    calendario_meses: str = "padrao_30"
 
 
 def nomes_faixas(
@@ -270,6 +271,174 @@ def carregar_dados_fisicos(reservatorio, mes_ini, ano_ini, mes_fim, ano_fim):
     aflu_serie = base["vazoes"][i0:i1].copy()
     evap_serie = base["evap_mensal"][base["meses_num"][i0:i1] - 1].copy()
     return aflu_serie, evap_serie, base["cap_hm3"], base["cav_vol"], base["cav_area"]
+
+
+def carregar_dados_fisicos_com_datas(reservatorio, mes_ini, ano_ini, mes_fim, ano_fim):
+    meses_map = {"JAN": 1, "FEV": 2, "MAR": 3, "ABR": 4, "MAI": 5, "JUN": 6,
+                 "JUL": 7, "AGO": 8, "SET": 9, "OUT": 10, "NOV": 11, "DEZ": 12}
+    carregar_dados_fisicos(reservatorio, mes_ini, ano_ini, mes_fim, ano_fim)
+    base = _CACHE_FISICOS["itens"][str(reservatorio)]
+    data_inicio = int(ano_ini) * 12 + int(mes_ini)
+    data_fim = int(ano_fim) * 12 + int(mes_fim)
+    i0 = int(np.searchsorted(base["datas_int"], data_inicio, side="left"))
+    i1 = int(np.searchsorted(base["datas_int"], data_fim, side="right"))
+    datas_slice = base["datas_int"][i0:i1]
+    meses_slice = base["meses_num"][i0:i1].astype(np.int32)
+    anos_slice = ((datas_slice - meses_slice) // 12).astype(np.int32)
+    aflu_serie = base["vazoes"][i0:i1].copy()
+    evap_serie = base["evap_mensal"][meses_slice - 1].copy()
+    return aflu_serie, evap_serie, base["cap_hm3"], base["cav_vol"], base["cav_area"], anos_slice, meses_slice
+
+
+@njit(cache=CACHE_NUMBA)
+def calculo_volume_meta_cal_fast(niveis_metas, aflu_prob, evap_ano, dem_12_hm3, cap_hm3, cav_vol, cav_area, ninicio, vol_min=0.0):
+    """Versão com demanda mensal de referência de 12 posições (para calendário civil)."""
+    vmeta = np.empty((len(niveis_metas), 12))
+    vol_util = cap_hm3
+    v2_fim = np.empty(12)
+    v3_fim = np.empty(12)
+    vmeta_aux = np.empty(12)
+
+    for vm in range(len(niveis_metas)):
+        vol_ini = niveis_metas[vm] * vol_util
+        v = vol_ini
+        for i in range(12):
+            v, _, _, _ = dinamica_mensal_fast(v, 0.0, -evap_ano[i], -dem_12_hm3[i], 0.0, cap_hm3, cav_vol, cav_area)
+            v2_fim[i] = v
+
+        v = vol_ini
+        for i in range(12):
+            v, _, _, _ = dinamica_mensal_fast(v, aflu_prob[i], evap_ano[i], dem_12_hm3[i], vol_min, cap_hm3, cav_vol, cav_area)
+            v3_fim[i] = v
+
+        for i in range(12):
+            v3_s = vol_ini if i == 0 else v3_fim[i - 1]
+            v2_r = v2_fim[11 - i]
+            vmeta_aux[i] = (v2_r if v2_r < v3_s else v3_s) / vol_util
+
+        if ninicio != 1:
+            idx_split = 13 - ninicio
+            for i in range(13 - ninicio):
+                vmeta[vm, (ninicio - 1) + i] = vmeta_aux[i]
+            for i in range(ninicio - 1):
+                vmeta[vm, i] = vmeta_aux[idx_split + i]
+        else:
+            for i in range(12):
+                vmeta[vm, i] = vmeta_aux[i]
+    return vmeta
+
+
+@njit(cache=CACHE_NUMBA)
+def engine_simulacao_temporal_cal(nmetas, aflu_hm3, evap_serie_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area, mes_inicio, fatores_t, vol_min=0.0):
+    num_meses = len(aflu_hm3)
+    num_estados = len(ret_vec_m3s)
+    falhas = np.zeros(num_estados)
+    vol = cap_hm3 * 0.5
+    inv_cap = 1.0 / cap_hm3
+
+    for i in range(num_meses):
+        fator_i = fatores_t[i]
+        idx_mes = (mes_inicio - 1 + i) % 12
+        idx_alvo = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
+        vol, ret_efetiva, _, _ = dinamica_mensal_fast(
+            vol, aflu_hm3[i], evap_serie_m[i], ret_vec_m3s[idx_alvo] * fator_i, vol_min, cap_hm3, cav_vol, cav_area
+        )
+        for k in range(num_estados):
+            alvo_hm3 = ret_vec_m3s[k] * fator_i
+            if alvo_hm3 > 1e-12 and ret_efetiva + 1e-9 < alvo_hm3:
+                falhas[k] += 1
+
+    garantias = np.empty(num_estados)
+    for k in range(num_estados):
+        garantias[k] = 1.0 - (falhas[k] / num_meses)
+    return garantias
+
+
+@njit(cache=CACHE_NUMBA)
+def simular_serie_historica_detalhada_cal(nmetas, aflu_hm3, evap_serie_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area, mes_inicio, fatores_t, vol_min=0.0):
+    num_meses = len(aflu_hm3)
+    num_estados = len(ret_vec_m3s)
+    vol = cap_hm3 * 0.5
+    inv_cap = 1.0 / cap_hm3
+    dados = np.empty((num_meses, 8))
+
+    for i in range(num_meses):
+        fator_i = fatores_t[i]
+        idx_mes = (mes_inicio - 1 + i) % 12
+        vol_ini = vol
+        idx_alvo = _indice_estado(nmetas, idx_mes, vol * inv_cap, num_estados)
+        ret_solicitada = ret_vec_m3s[idx_alvo] * fator_i
+        vol, ret_efetiva, vertimento, evap_hm3 = dinamica_mensal_fast(
+            vol, aflu_hm3[i], evap_serie_m[i], ret_solicitada, vol_min, cap_hm3, cav_vol, cav_area
+        )
+        dados[i, 0] = vol_ini
+        dados[i, 1] = aflu_hm3[i]
+        dados[i, 2] = evap_hm3
+        dados[i, 3] = ret_solicitada
+        dados[i, 4] = ret_efetiva
+        dados[i, 5] = vertimento
+        dados[i, 6] = vol
+        dados[i, 7] = idx_alvo
+
+    return dados
+
+
+@njit(parallel=True, cache=CACHE_NUMBA)
+def _avaliar_lote_pso_cal(
+    x_matrix, aflu_hm3, evap_serie_m, dem_12_hm3, ret_vec_m3s,
+    cap_hm3, cav_vol, cav_area, garantia_req, aflu_prob, evap_ano, ninicio, mes_inicio,
+    fatores_t, largura_minima=0.0, vol_min=0.0
+):
+    n_particles = x_matrix.shape[0]
+    n_dim = x_matrix.shape[1]
+    n_est = len(garantia_req)
+    resultados = np.empty(n_particles)
+    for i in prange(n_particles):
+        niveis_metas = np.empty(n_dim)
+        for j in range(n_dim):
+            niveis_metas[j] = x_matrix[i, j] / 10.0
+        folga_ok = True
+        for j in range(n_dim - 1):
+            if niveis_metas[j + 1] - niveis_metas[j] < 0.02:
+                folga_ok = False
+                break
+        if not folga_ok:
+            resultados[i] = 1e7
+            continue
+        nmetas = calculo_volume_meta_cal_fast(
+            niveis_metas, aflu_prob, evap_ano, dem_12_hm3, cap_hm3, cav_vol, cav_area, ninicio, vol_min
+        )
+        min_meta = nmetas[0, 0]
+        for r in range(nmetas.shape[0]):
+            for c in range(12):
+                if nmetas[r, c] < min_meta:
+                    min_meta = nmetas[r, c]
+        if min_meta <= 0.05:
+            resultados[i] = 1e6
+            continue
+        if largura_minima > 0.0 and n_dim >= 2:
+            larg = 1e9
+            for c in range(12):
+                col = np.sort(nmetas[:, c])
+                for r in range(n_dim - 1):
+                    dc = col[r + 1] - col[r]
+                    if dc < larg:
+                        larg = dc
+            if larg < largura_minima:
+                resultados[i] = 1e6 + (largura_minima - larg) * 1e5
+                continue
+        garantias = engine_simulacao_temporal_cal(
+            nmetas, aflu_hm3, evap_serie_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area, mes_inicio, fatores_t, vol_min
+        )
+        erro = 0.0
+        for k in range(n_est):
+            denom = abs(garantia_req[k])
+            if denom < 1e-9:
+                denom = 1e-9
+            d = (garantias[k] - garantia_req[k]) / denom
+            erro += d * d
+        resultados[i] = erro
+    return resultados
 
 
 @njit(cache=CACHE_NUMBA)
@@ -560,7 +729,18 @@ def simular_generator(payload: SimularPayload):
         if payload.limite_colapso_deficit_percent is not None and not (0.0 <= float(payload.limite_colapso_deficit_percent) <= 100.0):
             raise ValueError("O limite de colapso operacional deve estar entre 0 e 100%.")
         faixas_nomes = nomes_faixas(payload.quantidade_faixas, payload.faixas_nomes)
-        aflu, evap, cap_hm3, cav_vol, cav_area = carregar_dados_fisicos(
+        from simulador import (
+            DIAS_MES_CIVIL_REFERENCIA,
+            SEGUNDOS_DIA,
+            TOLERANCIA_DEMANDA_HM3,
+            TOLERANCIA_FALHA_HM3,
+            calcular_metricas_demanda,
+            fatores_hm3_por_m3s,
+            indicadores_desempenho,
+            normalizar_calendario_meses,
+        )
+        calendario_norm = normalizar_calendario_meses(payload.calendario_meses)
+        aflu, evap, cap_hm3, cav_vol, cav_area, anos_serie, meses_serie = carregar_dados_fisicos_com_datas(
             payload.reservatorio, payload.mes_inicio, payload.ano_inicio, payload.mes_fim, payload.ano_fim
         )
         vol_min = float(payload.volume_minimo_hm3 or 0.0)
@@ -569,14 +749,22 @@ def simular_generator(payload: SimularPayload):
         if vol_min > float(np.max(cav_vol)) * (1.0 + 1e-6) + 1e-12:
             raise ValueError("O volume mínimo operacional excede o limite superior da curva CAV.")
 
-        fator_conv = 2.592
-        aflu_hm3 = aflu * fator_conv
-        dem_total_hm3 = (payload.durb_m3s + payload.dsupl_m3s) * fator_conv
-        ret_vec_hm3 = (payload.durb_m3s * fator_conv * np.array(payload.frac_durb)) + (payload.dsupl_m3s * fator_conv * np.array(payload.frac_dsup))
-        ret_vec_otimizacao_hm3 = diferenciar_retiradas_equivalentes(ret_vec_hm3)
+        dias_arr, fatores_t = fatores_hm3_por_m3s(anos_serie, meses_serie, calendario_norm)
+        aflu_hm3 = aflu * fatores_t
+        dem_nom_total_m3s = float(payload.durb_m3s + payload.dsupl_m3s)
+        ret_vec_m3s = (payload.durb_m3s * np.array(payload.frac_durb, dtype=float)) + (payload.dsupl_m3s * np.array(payload.frac_dsup, dtype=float))
+        ret_vec_otimizacao_m3s = diferenciar_retiradas_equivalentes(ret_vec_m3s)
         evap_serie_m = evap / 1000.0
 
-        meses_serie = np.array([(payload.mes_inicio - 1 + i) % 12 + 1 for i in range(len(aflu_hm3))])
+        fator_conv = 2.592
+        dem_total_hm3 = dem_nom_total_m3s * fator_conv
+        ret_vec_hm3 = ret_vec_m3s * fator_conv
+        ret_vec_otimizacao_hm3 = ret_vec_otimizacao_m3s * fator_conv
+
+        dias_perfil_12 = np.full(12, 30.0, dtype=float) if calendario_norm == "padrao_30" else DIAS_MES_CIVIL_REFERENCIA.copy()
+        fatores_12 = dias_perfil_12 * (SEGUNDOS_DIA / 1e6)
+        dem_12_base = dem_nom_total_m3s * fatores_12
+
         aflu_prob_12 = np.zeros(12)
         evap_ano_12 = np.zeros(12)
         for m in range(1, 13):
@@ -588,8 +776,9 @@ def simular_generator(payload: SimularPayload):
             idx_start = payload.ninicio - 1
             aflu_prob = np.concatenate([aflu_prob_12[idx_start:], aflu_prob_12[:idx_start]])
             evap_ano = np.concatenate([evap_ano_12[idx_start:], evap_ano_12[:idx_start]])
+            dem_12_hm3 = np.concatenate([dem_12_base[idx_start:], dem_12_base[:idx_start]])
         else:
-            aflu_prob, evap_ano = aflu_prob_12, evap_ano_12
+            aflu_prob, evap_ano, dem_12_hm3 = aflu_prob_12, evap_ano_12, dem_12_base
 
         n_vars = len(payload.frac_durb) - 1
         n_min = max(0.05, min(0.85, float(payload.nivel_min)))
@@ -600,7 +789,24 @@ def simular_generator(payload: SimularPayload):
             np.random.seed(payload.seed)
         optimizer = ps.single.GlobalBestPSO(n_particles=200, dimensions=n_vars, options={'c1': 0.5, 'c2': 0.3, 'w': 0.9}, bounds=bounds)
 
-        kwargs = dict(aflu_hm3=aflu_hm3, evap_serie_m=evap_serie_m, dem_total_hm3=dem_total_hm3, ret_vec_hm3=ret_vec_otimizacao_hm3, cap_hm3=cap_hm3, cav_vol=cav_vol, cav_area=cav_area, garantia_req=payload.garantia_req, aflu_prob=aflu_prob, evap_ano=evap_ano, ninicio=payload.ninicio, mes_inicio=payload.mes_inicio, largura_minima=larg_min, vol_min=vol_min)
+        if calendario_norm == "padrao_30":
+            def _obj_fn(x_matrix):
+                return funcao_objetivo_pso(
+                    x_matrix, aflu_hm3=aflu_hm3, evap_serie_m=evap_serie_m, dem_total_hm3=dem_total_hm3,
+                    ret_vec_hm3=ret_vec_otimizacao_hm3, cap_hm3=cap_hm3, cav_vol=cav_vol, cav_area=cav_area,
+                    garantia_req=payload.garantia_req, aflu_prob=aflu_prob, evap_ano=evap_ano,
+                    ninicio=payload.ninicio, mes_inicio=payload.mes_inicio, largura_minima=larg_min, vol_min=vol_min,
+                )
+        else:
+            gar_req_arr = np.asarray(payload.garantia_req, dtype=np.float64)
+            def _obj_fn(x_matrix):
+                return _avaliar_lote_pso_cal(
+                    np.ascontiguousarray(x_matrix, dtype=np.float64),
+                    aflu_hm3, evap_serie_m, dem_12_hm3, ret_vec_otimizacao_m3s,
+                    float(cap_hm3), cav_vol, cav_area, gar_req_arr,
+                    aflu_prob, evap_ano, int(payload.ninicio), int(payload.mes_inicio),
+                    fatores_t, float(larg_min), float(vol_min),
+                )
 
         passos_por_bloco = 5
         total_blocos = max(1, payload.iters // passos_por_bloco)
@@ -609,7 +815,7 @@ def simular_generator(payload: SimularPayload):
 
         # Gerador: envia blocos de progresso aos poucos
         for bloco in range(1, total_blocos + 1):
-            cost, pos = optimizer.optimize(funcao_objetivo_pso, iters=passos_por_bloco, verbose=False, **kwargs)
+            cost, pos = optimizer.optimize(_obj_fn, iters=passos_por_bloco, verbose=False)
             best_cost, best_pos = cost, pos
             progresso_data = {
                 "status": "progresso", "cenario_id": payload.cenario_id,
@@ -618,26 +824,27 @@ def simular_generator(payload: SimularPayload):
             yield f"data: {json.dumps(progresso_data)}\n\n"
 
         if resto > 0:
-            cost, pos = optimizer.optimize(funcao_objetivo_pso, iters=resto, verbose=False, **kwargs)
+            cost, pos = optimizer.optimize(_obj_fn, iters=resto, verbose=False)
             best_cost, best_pos = cost, pos
             progresso_data = {"status": "progresso", "cenario_id": payload.cenario_id, "iteracao": payload.iters, "total_iteracoes": payload.iters}
             yield f"data: {json.dumps(progresso_data)}\n\n"
 
         melhores_metas = np.sort(best_pos / 10.0)
-        garantias_finais, curvas_finais = gerar_resultado_final(melhores_metas, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_otimizacao_hm3, cap_hm3, cav_vol, cav_area, aflu_prob, evap_ano, payload.ninicio, payload.mes_inicio, vol_min)
-        volumes_hist = simular_serie_historica_fast(curvas_finais, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, payload.mes_inicio, vol_min)
-        volumes_hist = np.where(np.isfinite(volumes_hist), volumes_hist, 0.0)
-        sim_detalhada = simular_serie_historica_detalhada_fast(curvas_finais, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, payload.mes_inicio, vol_min)
+        if calendario_norm == "padrao_30":
+            garantias_finais, curvas_finais = gerar_resultado_final(melhores_metas, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec_otimizacao_hm3, cap_hm3, cav_vol, cav_area, aflu_prob, evap_ano, payload.ninicio, payload.mes_inicio, vol_min)
+            sim_detalhada = simular_serie_historica_detalhada_fast(curvas_finais, aflu_hm3, evap_serie_m, ret_vec_hm3, cap_hm3, cav_vol, cav_area, payload.mes_inicio, vol_min)
+        else:
+            curvas_finais = calculo_volume_meta_cal_fast(melhores_metas, aflu_prob, evap_ano, dem_12_hm3, cap_hm3, cav_vol, cav_area, payload.ninicio, vol_min)
+            garantias_finais = engine_simulacao_temporal_cal(curvas_finais, aflu_hm3, evap_serie_m, ret_vec_otimizacao_m3s, cap_hm3, cav_vol, cav_area, payload.mes_inicio, fatores_t, vol_min)
+            sim_detalhada = simular_serie_historica_detalhada_cal(curvas_finais, aflu_hm3, evap_serie_m, ret_vec_m3s, cap_hm3, cav_vol, cav_area, payload.mes_inicio, fatores_t, vol_min)
         sim_detalhada = np.where(np.isfinite(sim_detalhada), sim_detalhada, 0.0)
+        volumes_hist = sim_detalhada[:, 6]
         meses_rotulo = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
-        segundos_mes = 2.592
-        from simulador import TOLERANCIA_DEMANDA_HM3, TOLERANCIA_FALHA_HM3, calcular_metricas_demanda, indicadores_desempenho
         n_sim = len(sim_detalhada)
-        dem_nom_total_m3s = float(payload.durb_m3s + payload.dsupl_m3s)
         dem_nom_arr = np.full(n_sim, dem_nom_total_m3s, dtype=float)
-        dem_ap_arr = sim_detalhada[:, 3] / segundos_mes
-        dem_at_arr = sim_detalhada[:, 4] / segundos_mes
-        fatores_arr = np.full(n_sim, segundos_mes, dtype=float)
+        dem_ap_arr = sim_detalhada[:, 3] / fatores_t
+        dem_at_arr = sim_detalhada[:, 4] / fatores_t
+        fatores_arr = fatores_t
         est_arr = sim_detalhada[:, 7].astype(int)
         falha_arr = np.where((sim_detalhada[:, 3] > TOLERANCIA_DEMANDA_HM3) & (sim_detalhada[:, 4] + TOLERANCIA_FALHA_HM3 < sim_detalhada[:, 3]), "Sim", "Não").astype(object)
         rac_arr = np.where(dem_nom_arr > 0, np.maximum(0.0, (1.0 - dem_ap_arr / np.where(dem_nom_arr > 0, dem_nom_arr, 1.0)) * 100.0), 0.0)
@@ -673,8 +880,9 @@ def simular_generator(payload: SimularPayload):
 
         simulacao_historica = []
         for i in range(n_sim):
-            mes_idx = (payload.mes_inicio - 1 + i) % 12
-            ano_atual = payload.ano_inicio + ((payload.mes_inicio - 1 + i) // 12)
+            mes_idx = int(meses_serie[i]) - 1
+            ano_atual = int(anos_serie[i])
+            fator_i = float(fatores_t[i])
             ret_sol_m3s = float(dem_ap_arr[i])
             ret_ef_m3s = float(dem_at_arr[i])
             dem_nom_m3s = float(dem_nom_arr[i])
@@ -683,6 +891,7 @@ def simular_generator(payload: SimularPayload):
             modo_operacao = faixas_nomes[estado_idx]
             simulacao_historica.append({
                 "Data": f"{meses_rotulo[mes_idx]}/{ano_atual}",
+                "Dias no Mês": int(round(float(dias_arr[i]))),
                 "Armazenamento Inicial": float(sim_detalhada[i, 0]),
                 "Afluências (hm³/mês)": float(aflu_hm3[i]),
                 "Evaporação (hm³)": float(sim_detalhada[i, 2]),
@@ -693,9 +902,9 @@ def simular_generator(payload: SimularPayload):
                 "Déficit Planejado (m³/s)": dem_nom_m3s - ret_sol_m3s,
                 "Déficit Não Planejado (m³/s)": ret_sol_m3s - ret_ef_m3s,
                 "Déficit Total (m³/s)": dem_nom_m3s - ret_ef_m3s,
-                "Déficit Planejado (hm³)": (dem_nom_m3s - ret_sol_m3s) * segundos_mes,
-                "Déficit Não Planejado (hm³)": (ret_sol_m3s - ret_ef_m3s) * segundos_mes,
-                "Déficit Total (hm³)": (dem_nom_m3s - ret_ef_m3s) * segundos_mes,
+                "Déficit Planejado (hm³)": (dem_nom_m3s - ret_sol_m3s) * fator_i,
+                "Déficit Não Planejado (hm³)": (ret_sol_m3s - ret_ef_m3s) * fator_i,
+                "Déficit Total (hm³)": (dem_nom_m3s - ret_ef_m3s) * fator_i,
                 "Racionamento (%)": float(rac),
                 "Vertimento (hm³)": float(sim_detalhada[i, 5]),
                 "Armazenamento Final": float(sim_detalhada[i, 6]),
@@ -713,6 +922,8 @@ def simular_generator(payload: SimularPayload):
             "indicadores_por_uso": indicadores_por_uso,
             "simulacao_historica": simulacao_historica,
             "mes_inicio": payload.mes_inicio, "ano_inicio": payload.ano_inicio, "capacidade_hm3": cap_hm3,
+            "calendario_meses": calendario_norm,
+            "perfil_curva_dias_mes": [int(v) for v in dias_perfil_12.tolist()],
             "volume_minimo_hm3": round(vol_min, 6),
             "volume_minimo_percent_capacidade": round(100.0 * vol_min / cap_hm3, 4) if cap_hm3 > 0 else 0.0,
         }
