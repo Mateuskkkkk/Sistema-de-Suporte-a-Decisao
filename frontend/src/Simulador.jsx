@@ -180,27 +180,39 @@ function makeApi(base) {
   }
 }
 
+// fator de conversão de m³/s para hm³ respeitando os dias do mês do registro (30 dias por padrão)
+const fatorHm3Reg = d => ((parseFloat(d?.['Dias no Mês']) || 30) * 86400) / 1e6
+
 // exporta os resultados da simulação pra um arquivo Excel (.xlsx)
 function exportExcel(resultados, modo) {
   const wb = XLSX.utils.book_new()
-  const segundos = 2.592e6
   const isSerie = modo === 'Série'
 
   resultados.forEach(r => {
     const rows = r.dados.map(d => {
+      const fator = fatorHm3Reg(d)
       const row = {
         'Mês/Ano':                     d.Data,
+        'Dias no Mês':                 parseInt(d['Dias no Mês'], 10) || 30,
         'Armazenamento Inicial (hm³)': parseFloat(d['Armazenamento Inicial'] ?? 0),
         'Armazenamento Final (hm³)':   parseFloat(d['Armazenamento Final'] ?? 0),
         'Afluências (hm³/mês)':        parseFloat(d['Afluências (hm³/mês)'] ?? 0),
         'Evaporação (hm³)':            parseFloat(d['Evaporação (hm³)'] ?? 0),
         'Demanda Solicitada (m³/s)':   parseFloat(d['Demanda Solicitada (m³/s)'] ?? 0),
+        'Demanda Aplicada (m³/s)':     parseFloat(d['Demanda Aplicada (m³/s)'] ?? d['Demanda Solicitada (m³/s)'] ?? 0),
         'Demanda Atendida (m³/s)':     parseFloat(d['Demanda Atendida (m³/s)'] ?? 0),
         'Retirada Total (m³/s)':       parseFloat(d['Retirada Total (m³/s)'] ?? 0),
-        'Demanda Atendida (hm³)':      parseFloat(d['Demanda Atendida (m³/s)'] ?? 0) * (segundos / 1e6),
+        'Demanda Atendida (hm³)':      parseFloat(d['Demanda Atendida (m³/s)'] ?? 0) * fator,
+        'Déficit Planejado (m³/s)':     parseFloat(d['Déficit Planejado (m³/s)'] ?? 0),
+        'Déficit Não Planejado (m³/s)': parseFloat(d['Déficit Não Planejado (m³/s)'] ?? 0),
+        'Déficit Total (m³/s)':         parseFloat(d['Déficit Total (m³/s)'] ?? 0),
+        'Déficit Planejado (hm³)':      parseFloat(d['Déficit Planejado (hm³)'] ?? 0),
+        'Déficit Não Planejado (hm³)':  parseFloat(d['Déficit Não Planejado (hm³)'] ?? 0),
+        'Déficit Total (hm³)':          parseFloat(d['Déficit Total (hm³)'] ?? 0),
         'Racionamento (%)':            parseFloat(d['Racionamento (%)'] ?? 0),
         'Vertimento (hm³)':            parseFloat(d['Vertimento (hm³)'] ?? 0),
         'Falha':                       d['Falha'] ?? 'Não',
+        'Colapso Operacional':         d['Colapso Operacional'] ?? 'N/A',
         'Modo Operação':               d['Modo Operação'] ?? 'Normal',
       }
       if (isSerie) {
@@ -253,7 +265,7 @@ function ErroCampo({ id, children }) {
 }
 
 // valida a configuração antes do envio; devolve { geral: [...], itens: [{campo: msg}] }
-function validarConfiguracao({ items, modo, mesIni, anoIni, mesFim, anoFim, cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim }) {
+function validarConfiguracao({ items, modo, mesIni, anoIni, mesFim, anoFim, cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim, limiteColapso }) {
   const itens = items.map(it => {
     const e = {}
     if (!String(it.nome || '').trim()) e.nome = 'Selecione o reservatório.'
@@ -263,9 +275,16 @@ function validarConfiguracao({ items, modo, mesIni, anoIni, mesFim, anoFim, cena
     if (!Number.isFinite(dem) || dem < 0) e.demanda = 'A demanda não pode ser negativa.'
     const gat = parseFloat(it.gatilho)
     if (modo !== 'Individual' && (!Number.isFinite(gat) || gat < 0 || gat > 100)) e.gatilho = 'Use um valor entre 0 e 100%.'
+    const vm = parseFloat(it.volumeMinimoHm3 ?? 0)
+    const cap = parseFloat(it.capacidade ?? 0)
+    if (!Number.isFinite(vm) || vm < 0 || (cap > 0 && vm > cap)) e.volumeMinimo = 'Use um valor entre 0 e a capacidade.'
     return e
   })
   const geral = {}
+  if (limiteColapso !== '' && limiteColapso !== null && limiteColapso !== undefined) {
+    const lc = parseFloat(limiteColapso)
+    if (!Number.isFinite(lc) || lc < 0 || lc > 100) geral.limiteColapso = 'Use um percentual entre 0 e 100%.'
+  }
   const temPersonalizado = items.some(it => Array.isArray(it.serie_personalizada) && it.serie_personalizada.length > 0)
   const anoMin = temPersonalizado ? 1800 : ANO_MIN_SERIE
   const anoMax = temPersonalizado ? 2100 : ANO_MAX_SERIE
@@ -327,18 +346,17 @@ function calcFalhasConjuntas(resultados, modo) {
   )
 }
 
-function MetricsRow({ resultados, modo }) {
+function MetricsRow({ resultados, modo, sistema }) {
   if (!resultados?.length) return null
   const totalMeses = resultados[0].dados.length
   const falhasConj = calcFalhasConjuntas(resultados, modo)
-  const falhasSist = falhasConj.filter(Boolean).length
+  const falhasSist = sistema?.meses_falha_qualquer_unidade ?? falhasConj.filter(Boolean).length
   const multi = resultados.length > 1
-  // Falha sistêmica: todas as unidades falham no mesmo mês
-  const falhasTodas = multi
+  const falhasTodas = sistema?.meses_falha_simultanea ?? (multi
     ? Array.from({length: totalMeses}, (_, t) => resultados.every(r => r.dados[t]?.['Falha'] === 'Sim')).filter(Boolean).length
-    : falhasSist
+    : falhasSist)
   
-  let rac=0, racM=0, atend=0, solic=0, vert=0, evap=0, transf=0
+  let rac=0, racM=0, atend=0, solic=0, vert=0, evap=0, transfHm3=0
 
   // Agrupa os dados por mês para não somar as métricas do sistema em dobro
   for (let t = 0; t < totalMeses; t++) {
@@ -359,7 +377,7 @@ function MetricsRow({ resultados, modo }) {
       solic += parseFloat(d['Demanda Solicitada (m³/s)'])||0
       vert  += parseFloat(d['Vertimento (hm³)'])||0
       evap  += parseFloat(d['Evaporação (hm³)'])||0
-      transf += parseFloat(d['Transferência Recebida (m³/s)'])||0
+      transfHm3 += (parseFloat(d['Transferência Recebida (m³/s)'])||0) * fatorHm3Reg(d)
     })
     
     // Contabiliza o mês de racionamento apenas 1 vez para o sistema
@@ -386,14 +404,14 @@ function MetricsRow({ resultados, modo }) {
         </div>
         <div style={{ fontSize:24, fontWeight:800, color:ok?'var(--teal)':'var(--red)', fontFamily:'Fira Code', lineHeight:1, marginBottom:4 }}>{freq}%</div>
         <div style={{ fontSize:10.5, color:'var(--text-light)' }}>{ok?'✓ Sistema 100% abastecido':`${falhasSist} mês(es) em ${totalMeses}${multi ? ' com falha em ao menos 1 reservatório' : ''}`}</div>
-        {multi && <div style={{ fontSize:10.5, color:'var(--text-light)', marginTop:2 }}>{`Falha sistêmica (todos): ${falhasTodas} mês(es)`}</div>}
+        {multi && <div style={{ fontSize:10.5, color:'var(--text-light)', marginTop:2 }}>{`Falha simultânea (unidades c/ demanda): ${falhasTodas} mês(es)`}</div>}
       </div>
       <MCard label="Atendimento Médio" value={`${at}%`} sub="Demanda atendida vs solicitada" variant={parseFloat(at)>=95?'success':parseFloat(at)>=80?'yellow':'danger'} icon={BarChart3}/>
       <MCard label="Meses Simulados" value={totalMeses} sub={`${resultados.length} reservatório(s)`} variant="info" icon={TrendingDown}/>
       <MCard label="Rac. Médio" value={`${rm}%`} sub={`em ${racM} mês(es) c/ restrição`} variant={parseFloat(rm)>20?'danger':parseFloat(rm)>0?'yellow':'success'} icon={AlertCircle}/>
       <MCard label="Evaporação Total" value={evap.toFixed(1)} sub="hm³ no período" variant="default" icon={Droplets}/>
       <MCard label="Vertimento Total" value={vert.toFixed(1)} sub={multi ? 'hm³ (soma das unidades)' : 'hm³ excedente'} variant={vert>0?'info':'success'} icon={Droplets}/>
-      {transf>0 && <MCard label="Transferências" value={(transf*2.592).toFixed(1)} sub="hm³ transferidos" variant="yellow" icon={ArrowLeftRight}/>}
+      {transfHm3>0 && <MCard label="Transferências" value={transfHm3.toFixed(1)} sub="hm³ transferidos" variant="yellow" icon={ArrowLeftRight}/>}
     </div>
   )
 }
@@ -672,7 +690,7 @@ function Charts({ resultados, params, modo, usarNiveisMeta = false, soVolume = f
 
   const mkBalData = (sel) => {
     const res = resSel(sel)
-    return allD.map(data => { const p={data}; res.forEach(r=>{ const d=r.dados.find(x=>x.Data===data); if(d){p[`Afluência(${r.reservatorio})`]=parseFloat(d['Afluências (hm³/mês)'])||0; p[`Evap.(${r.reservatorio})`]=parseFloat(d['Evaporação (hm³)'])||0; p[`Demanda Atendida(${r.reservatorio})`]=(parseFloat(d['Demanda Atendida (m³/s)'])||0)*2.592; p[`Vertimento(${r.reservatorio})`]=parseFloat(d['Vertimento (hm³)'])||0} }); return p })
+    return allD.map(data => { const p={data}; res.forEach(r=>{ const d=r.dados.find(x=>x.Data===data); if(d){p[`Afluência(${r.reservatorio})`]=parseFloat(d['Afluências (hm³/mês)'])||0; p[`Evap.(${r.reservatorio})`]=parseFloat(d['Evaporação (hm³)'])||0; p[`Demanda Atendida(${r.reservatorio})`]=(parseFloat(d['Demanda Atendida (m³/s)'])||0)*fatorHm3Reg(d); p[`Vertimento(${r.reservatorio})`]=parseFloat(d['Vertimento (hm³)'])||0} }); return p })
   }
 
   const mkSerieVazoesData = (sel) => {
@@ -860,7 +878,7 @@ function VazoesDetail({ resultados, modo }) {
       const d = res.dados.find(x => x.Data === data)
       if (d) {
         p[`Afluência (${res.reservatorio})`] = parseFloat(d['Afluências (hm³/mês)']) || 0
-        p[`Demanda Atendida (${res.reservatorio})`] = (parseFloat(d['Demanda Atendida (m³/s)']) || 0) * 2.592
+        p[`Demanda Atendida (${res.reservatorio})`] = (parseFloat(d['Demanda Atendida (m³/s)']) || 0) * fatorHm3Reg(d)
         p[`Evap. (${res.reservatorio})`] = parseFloat(d['Evaporação (hm³)']) || 0
       }
     })
@@ -1825,6 +1843,12 @@ function ResCard({ res, index, resList, estacoesEvap = [], onChange, onRemove, m
                 </FC>
               </div>
             </div>
+            <div style={{marginTop:8}}>
+              <div style={{fontSize:9.5,color:'var(--text-light)',marginBottom:2,fontWeight:600}}>Volume mínimo operacional (hm³)</div>
+              <FC type="number" min="0" max={res.capacidade||undefined} step="0.5" aria-label={`Volume mínimo operacional de ${res.nome||'reservatório'} (hm³)`} invalid={Boolean(erros.volumeMinimo)} value={res.volumeMinimoHm3??0} onChange={e=>{const v=parseFloat(e.target.value);onChange(index,{volumeMinimoHm3:Number.isFinite(v)?Math.max(0,v):0})}}/>
+              <ErroCampo>{erros.volumeMinimo}</ErroCampo>
+              {res.capacidade>0&&<div style={{fontSize:9,color:'var(--text-light)',marginTop:2}}>= {(((parseFloat(res.volumeMinimoHm3)||0)/res.capacidade)*100).toFixed(1)}% da capacidade (impede retiradas abaixo deste limite)</div>}
+            </div>
           </details>
         </div>
       )}
@@ -1838,24 +1862,42 @@ function ResCard({ res, index, resList, estacoesEvap = [], onChange, onRemove, m
 const fmtNum = (v, casas = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
 
 const LINHAS_INDICADORES = [
-  { chave: 'confiabilidade_percent', rotulo: 'Confiabilidade (%)', casas: 1, dica: 'Fração dos meses sem falha.' },
-  { chave: 'resiliencia_percent', rotulo: 'Resiliência (%)', casas: 1, dica: 'Probabilidade de sair da falha no mês seguinte.' },
-  { chave: 'vulnerabilidade_percent', rotulo: 'Vulnerabilidade (%)', casas: 1, dica: 'Média, entre os eventos de falha, do maior déficit relativo do evento.' },
-  { chave: 'meses_falha', rotulo: 'Meses com falha', casas: 0 },
-  { chave: 'eventos_falha', rotulo: 'Eventos de falha', casas: 0 },
-  { chave: 'duracao_maxima_falha_meses', rotulo: 'Maior evento (meses)', casas: 0 },
-  { chave: 'deficit_acumulado_hm3', rotulo: 'Déficit acumulado (hm³)', casas: 2 },
-  { chave: 'atendimento_demanda_aplicada_percent', rotulo: 'Atendimento da demanda aplicada (%)', casas: 2 },
-  { chave: 'atendimento_demanda_solicitada_percent', rotulo: 'Atendimento da demanda solicitada (%)', casas: 2 },
-  { chave: 'fonte_complementar_total_hm3', rotulo: 'Fonte complementar utilizada (hm³)', casas: 2 },
-  { chave: 'meses_racionamento', rotulo: 'Meses com racionamento', casas: 0 },
+  { grupo: 'regra', chave: 'confiabilidade_percent', rotulo: 'Confiabilidade — regra (%)', casas: 1, dica: 'Fração dos meses com demanda autorizada atendida.' },
+  { grupo: 'regra', chave: 'resiliencia_percent', rotulo: 'Resiliência — regra (%)', casas: 1, dica: 'Probabilidade de sair da falha na regra no mês seguinte (100% por convenção quando não há falha).' },
+  { grupo: 'regra', chave: 'vulnerabilidade_percent', rotulo: 'Vulnerabilidade — regra (%)', casas: 1, dica: 'Média, entre eventos de falha na regra, do maior déficit não planejado relativo.' },
+  { grupo: 'regra', chave: 'meses_falha', rotulo: 'Meses com falha na regra', casas: 0 },
+  { grupo: 'regra', chave: 'eventos_falha', rotulo: 'Eventos de falha na regra', casas: 0 },
+  { grupo: 'regra', chave: 'duracao_maxima_falha_meses', rotulo: 'Maior evento na regra (meses)', casas: 0 },
+  { grupo: 'regra', chave: 'atendimento_autorizada_percent', fallback: 'atendimento_demanda_aplicada_percent', rotulo: 'Atendimento da demanda autorizada (%)', casas: 2 },
+  { grupo: 'servico', chave: 'atendimento_nominal_percent', fallback: 'atendimento_demanda_solicitada_percent', rotulo: 'Atendimento da demanda nominal (%)', casas: 2 },
+  { grupo: 'servico', chave: 'meses_racionamento_planejado', fallback: 'meses_racionamento', rotulo: 'Meses com racionamento planejado', casas: 0 },
+  { grupo: 'servico', chave: 'deficit_planejado_hm3', rotulo: 'Déficit planejado (D − A) (hm³)', casas: 2 },
+  { grupo: 'servico', chave: 'deficit_nao_planejado_hm3', fallback: 'deficit_acumulado_hm3', rotulo: 'Déficit não planejado (A − R) (hm³)', casas: 2 },
+  { grupo: 'servico', chave: 'deficit_total_hm3', rotulo: 'Déficit total (D − R) (hm³)', casas: 2 },
+  { grupo: 'servico', chave: 'fonte_complementar_total_hm3', rotulo: 'Fonte complementar utilizada (hm³)', casas: 2 },
 ]
+
+const valorIndicador = (ind, l) => ind?.[l.chave] ?? (l.fallback ? ind?.[l.fallback] : undefined)
+
+const formatarColapso = (ind) => {
+  const c = ind?.colapso_operacional
+  if (!c?.definido) return 'Não definido'
+  return `${fmtNum(c.meses_colapso, 0)} m (${fmtNum(c.episodios_colapso, 0)} ep., máx. ${fmtNum(c.maior_duracao_colapso_meses, 0)} m)`
+}
 
 function linhasSistema(sistema) {
   if (!sistema) return []
   const linhas = []
+  if (sistema.modo !== 'individual') {
+    const aval = sistema.meses_avaliaveis_sistema ?? sistema.meses
+    linhas.push(['Meses com falha em ao menos 1 unidade', `${fmtNum(sistema.meses_falha_qualquer_unidade, 0)} / ${fmtNum(aval, 0)}`])
+    if (sistema.garantia_qualquer_unidade_percent !== undefined) {
+      linhas.push(['Garantia (nenhuma unidade em falha)', `${fmtNum(sistema.garantia_qualquer_unidade_percent, 2)}%`])
+    }
+    linhas.push(['Meses com falha simultânea (unidades c/ demanda)', `${fmtNum(sistema.meses_falha_simultanea, 0)} / ${fmtNum(aval, 0)}`])
+  }
   if (sistema.modo === 'paralelo') {
-    linhas.push(['Meses com falha da demanda conjunta', fmtNum(sistema.meses_falha_demanda_conjunta, 0)])
+    linhas.push(['Meses com falha na demanda conjunta (ponto de atendimento)', fmtNum(sistema.meses_falha_demanda_conjunta, 0)])
     linhas.push(['Atendimento da demanda conjunta (%)', fmtNum(sistema.atendimento_demanda_conjunta_percent, 2)])
     linhas.push(['Mudanças de unidade responsável', fmtNum(sistema.mudancas_de_responsavel, 0)])
   }
@@ -1864,20 +1906,24 @@ function linhasSistema(sistema) {
     linhas.push(['Acionamentos da transferência', fmtNum(sistema.acionamentos_transferencia, 0)])
     linhas.push(['Volume transferido (hm³)', fmtNum(sistema.volume_transferido_hm3, 2)])
   }
-  if (sistema.modo !== 'individual') linhas.push(['Falhas sistêmicas (todas as unidades)', fmtNum(sistema.falhas_sistemicas, 0)])
   return linhas
 }
 
 function IndicadoresDesempenho({ resultados, sistema }) {
   if (!resultados?.length || !resultados[0].indicadores) return null
   const cel = { padding:'6px 10px', borderBottom:'1px solid var(--border-light)', textAlign:'right', fontFamily:'Fira Code', fontSize:11.5 }
+  const secCel = { padding:'7px 10px', background:'var(--bg)', borderBottom:'1px solid var(--border)', textAlign:'left', fontFamily:'Fira Sans', fontSize:10, fontWeight:800, color:'var(--text-light)', textTransform:'uppercase', letterSpacing:'0.05em' }
   const sis = linhasSistema(sistema)
+  const temConvencao = resultados.some(r => r.indicadores?.resiliencia_por_convencao)
+  const linhasRegra = LINHAS_INDICADORES.filter(l => l.grupo === 'regra')
+  const linhasServico = LINHAS_INDICADORES.filter(l => l.grupo === 'servico')
+  const cols = resultados.length + 1
   return (
     <Card className="sim-fade" style={{ padding:'16px 20px' }}>
       <div style={{ fontSize:13, fontWeight:800, color:'var(--text)', marginBottom:4, display:'flex', alignItems:'center', gap:8 }}>
         <Shield size={15} color="var(--orange)"/> Indicadores de Desempenho
       </div>
-      <div style={{ fontSize:10.5, color:'var(--text-light)', marginBottom:10 }}>Confiabilidade, resiliência e vulnerabilidade segundo Hashimoto, Stedinger e Loucks (1982).</div>
+      <div style={{ fontSize:10.5, color:'var(--text-light)', marginBottom:10 }}>Perspectivas separadas: cumprimento da regra (demanda autorizada), serviço nominal (demanda agregada) e colapso operacional (Hashimoto, Stedinger e Loucks, 1982).</div>
       <div style={{ overflowX:'auto' }}>
         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:11.5 }}>
           <thead>
@@ -1887,21 +1933,38 @@ function IndicadoresDesempenho({ resultados, sistema }) {
             </tr>
           </thead>
           <tbody>
-            {LINHAS_INDICADORES.map(l=>(
+            <tr><td colSpan={cols} style={secCel}>Cumprimento da regra (demanda autorizada A)</td></tr>
+            {linhasRegra.map(l=>(
               <tr key={l.chave} className="sim-tr">
                 <th scope="row" title={l.dica} style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', fontWeight:600, color:'var(--text-mid)' }}>{l.rotulo}</th>
-                {resultados.map((r,i)=><td key={i} style={cel}>{fmtNum(r.indicadores?.[l.chave], l.casas)}</td>)}
+                {resultados.map((r,i)=><td key={i} style={cel}>{fmtNum(valorIndicador(r.indicadores, l), l.casas)}</td>)}
               </tr>
             ))}
+            <tr><td colSpan={cols} style={secCel}>Serviço nominal e déficits (demanda nominal agregada D)</td></tr>
+            {linhasServico.map(l=>(
+              <tr key={l.chave} className="sim-tr">
+                <th scope="row" title={l.dica} style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', fontWeight:600, color:'var(--text-mid)' }}>{l.rotulo}</th>
+                {resultados.map((r,i)=><td key={i} style={cel}>{fmtNum(valorIndicador(r.indicadores, l), l.casas)}</td>)}
+              </tr>
+            ))}
+            <tr className="sim-tr">
+              <th scope="row" title="Limiar configurável sobre a demanda nominal agregada." style={{ ...cel, textAlign:'left', fontFamily:'Fira Sans', fontWeight:600, color:'var(--text-mid)' }}>Colapso operacional (demanda agregada)</th>
+              {resultados.map((r,i)=><td key={i} style={{ ...cel, fontFamily:'Fira Sans', fontSize:11 }}>{formatarColapso(r.indicadores)}</td>)}
+            </tr>
           </tbody>
         </table>
       </div>
+      {temConvencao && (
+        <div style={{ fontSize:10, color:'var(--text-light)', marginTop:8, lineHeight:1.4 }}>
+          Nota: resiliência de 100% em períodos sem falha decorre de convenção adotada e não representa recuperação observada.
+        </div>
+      )}
       {sis.length>0&&(
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(190px,1fr))', gap:8, marginTop:12 }}>
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:8, marginTop:12 }}>
           {sis.map(([rotulo, valor])=>(
             <div key={rotulo} style={{ background:'var(--bg)', border:'1.5px solid var(--border)', borderRadius:'var(--radius-sm)', padding:'9px 12px' }}>
               <div style={{ fontSize:9.5, fontWeight:700, color:'var(--text-light)', textTransform:'uppercase', letterSpacing:'0.05em' }}>{rotulo}</div>
-              <div style={{ fontSize:18, fontWeight:800, color:'var(--text)', fontFamily:'Fira Code', marginTop:3 }}>{valor}</div>
+              <div style={{ fontSize:16, fontWeight:800, color:'var(--text)', fontFamily:'Fira Code', marginTop:3 }}>{valor}</div>
             </div>
           ))}
         </div>
@@ -1952,7 +2015,13 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
   const volMin = (r, cap) => Math.min(...r.dados.map(d => parseFloat(d['Armazenamento Final'])||0)) / cap * 100
   const soma = (r, chave) => r.dados.reduce((acc, d) => acc + (parseFloat(d[chave])||0), 0)
   const linhas = [
-    ...LINHAS_INDICADORES.map(l => ({ rotulo: l.rotulo, a: rA.indicadores?.[l.chave], b: rB.indicadores?.[l.chave], casas: l.casas, melhorMaior: !['vulnerabilidade_percent','meses_falha','eventos_falha','duracao_maxima_falha_meses','deficit_acumulado_hm3','meses_racionamento'].includes(l.chave) })),
+    ...LINHAS_INDICADORES.map(l => ({
+      rotulo: l.rotulo,
+      a: valorIndicador(rA.indicadores, l),
+      b: valorIndicador(rB.indicadores, l),
+      casas: l.casas,
+      melhorMaior: !['vulnerabilidade_percent','meses_falha','eventos_falha','duracao_maxima_falha_meses','deficit_planejado_hm3','deficit_nao_planejado_hm3','deficit_total_hm3','meses_racionamento_planejado'].includes(l.chave),
+    })),
     { rotulo: 'Volume mínimo (% cap.)', a: volMin(rA, capA), b: volMin(rB, capB), casas: 1, melhorMaior: true },
     { rotulo: 'Vertimento total (hm³)', a: soma(rA, 'Vertimento (hm³)'), b: soma(rB, 'Vertimento (hm³)'), casas: 1 },
     { rotulo: 'Evaporação total (hm³)', a: soma(rA, 'Evaporação (hm³)'), b: soma(rB, 'Evaporação (hm³)'), casas: 1 },
@@ -2038,11 +2107,11 @@ function ComparacaoCenarios({ cenarioA, resultados, simMeta }) {
   )
 }
 
-const ITEM_VAZIO = {nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0.5,demanda:0.5,gatilho:30,fonteComplementarLps:0,fonteComplementarModo:'falha'}
+const ITEM_VAZIO = {nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0.5,demanda:0.5,gatilho:30,volumeMinimoHm3:0,fonteComplementarLps:0,fonteComplementarModo:'falha'}
 const TIPO_ARQUIVO_CONFIG = 'ssd-reservatorios-configuracao'
 
 function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizado, onSimulate, loading, onResChange, onReset, onPresetApply, appliedCurvas, acudeInicial, obterExtrasConfig, onAbrirConfig }) {
-  const [items,setItems]=useState([{nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0,demanda:0,gatilho:10,fonteComplementarLps:0,fonteComplementarModo:'falha'}])
+  const [items,setItems]=useState([{nome:'',cod:'',capacidade:0,est_evap:'',volPct:50,vol_inicial:0,demanda1:0,demanda:0,gatilho:10,volumeMinimoHm3:0,fonteComplementarLps:0,fonteComplementarModo:'falha'}])
   const [modo,setModo]=useState('Individual')
   const [modoLocked,setModoLocked]=useState(false)
   const [vazaoConj,setVazaoConj]=useState(0)
@@ -2050,6 +2119,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
   const [divisaoParcialParalelo,setDivisaoParcialParalelo]=useState(false)
   const [usarVazaoIncremental,setUsarVazaoIncremental]=useState(false)
   const [propagarVertimentoSerie,setPropagarVertimentoSerie]=useState(false)
+  const [calendarioMeses,setCalendarioMeses]=useState('padrao_30')
+  const [limiteColapso,setLimiteColapso]=useState('')
   const [cenarioHidrologico,setCenarioHidrologico]=useState('historico')
   const [fatorAfluencia,setFatorAfluencia]=useState(100)
   const [secaAnoIni,setSecaAnoIni]=useState(2012)
@@ -2140,8 +2211,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
   }, [acudeInicial?.id, resList])
 
   const validacao = useMemo(() => validarConfiguracao({
-    items, modo, mesIni, anoIni, mesFim, anoFim, cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim,
-  }), [items, modo, mesIni, anoIni, mesFim, anoFim, cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim])
+    items, modo, mesIni, anoIni, mesFim, anoFim, cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim, limiteColapso,
+  }), [items, modo, mesIni, anoIni, mesFim, anoFim, cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim, limiteColapso])
   // os erros só aparecem depois da primeira tentativa de envio ou quando o campo já foi preenchido
   const eg = validacao.geral
 
@@ -2198,6 +2269,7 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
         demanda:parseFloat(it.demanda1 ?? it.demanda)||0,
         demanda1:parseFloat(it.demanda1 ?? it.demanda)||0,
         gatilho:parseFloat(it.gatilho)||0,
+        volume_minimo_hm3:Math.max(0,parseFloat(it.volumeMinimoHm3)||0),
         fonte_complementar:lpsToM3s(it.fonteComplementarLps||0),
         fonte_complementar_modo:String(it.fonteComplementarModo||'falha'),
         ...(it.serie_personalizada ? {
@@ -2211,6 +2283,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       divisao_parcial_paralelo:modo==='Paralelo'?Boolean(divisaoParcialParalelo):false,
       usar_vazao_incremental:modo!=='Individual'?Boolean(usarVazaoIncremental):false,
       propagar_vertimento_serie:modo==='Série'?Boolean(propagarVertimentoSerie):false,
+      calendario_meses:String(calendarioMeses||'padrao_30'),
+      limite_colapso_deficit_percent:(limiteColapso===''||limiteColapso===null||limiteColapso===undefined)?null:parseFloat(limiteColapso),
       cenario_hidrologico:String(cenarioHidrologico),
       fator_afluencia_percent:parseFloat(fatorAfluencia)||0,
       seca_ano_inicial:cenarioHidrologico==='seca_repetida'?parseInt(secaAnoIni):null,
@@ -2227,7 +2301,7 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
     const config = {
       tipo: TIPO_ARQUIVO_CONFIG, versao: 1, salvo_em: new Date().toISOString(),
       items, modo, modoLocked, presetSel, cenarioHidrossistema, vazaoConj, atendimentoTransferencia, divisaoParcialParalelo,
-      usarVazaoIncremental, propagarVertimentoSerie,
+      usarVazaoIncremental, propagarVertimentoSerie, calendarioMeses, limiteColapso,
       cenarioHidrologico, fatorAfluencia, secaAnoIni, secaAnoFim, semente, mesIni, anoIni, mesFim, anoFim,
       ...(obterExtrasConfig ? obterExtrasConfig() : {}),
     }
@@ -2253,6 +2327,8 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       setDivisaoParcialParalelo(Boolean(c.divisaoParcialParalelo))
       setUsarVazaoIncremental(Boolean(c.usarVazaoIncremental))
       setPropagarVertimentoSerie(Boolean(c.propagarVertimentoSerie))
+      setCalendarioMeses(c.calendarioMeses || 'padrao_30')
+      setLimiteColapso(c.limiteColapso ?? '')
       setCenarioHidrologico(c.cenarioHidrologico || 'historico'); setFatorAfluencia(c.fatorAfluencia ?? 100)
       setSecaAnoIni(c.secaAnoIni ?? 2012); setSecaAnoFim(c.secaAnoFim ?? 2017); setSemente(c.semente ?? 1)
       setMesIni(c.mesIni || 'JAN'); setAnoIni(c.anoIni ?? 1911); setMesFim(c.mesFim || 'DEZ'); setAnoFim(c.anoFim ?? 2017)
@@ -2450,6 +2526,31 @@ function ConfigPanel({ resList, presets, estacoesEvap = [], onImportPersonalizad
       </div>
       <ErroCampo>{eg.periodo}</ErroCampo>
 
+      <details style={{marginTop:4,marginBottom:8,borderTop:'1px dashed var(--border)',paddingTop:8}}>
+        <summary style={{fontSize:11,fontWeight:700,color:'var(--text-mid)',cursor:'pointer',userSelect:'none'}}>
+          Opções avançadas (calendário e colapso)
+        </summary>
+        <div style={{display:'flex',flexDirection:'column',gap:8,marginTop:8}}>
+          <div>
+            <div style={rotuloCampo}>Calendário mensal</div>
+            <FC as="select" aria-label="Calendário mensal" value={calendarioMeses} onChange={e=>setCalendarioMeses(e.target.value)} style={{fontSize:11.5}}>
+              <option value="padrao_30">Mês padronizado (30 dias)</option>
+              <option value="civil_real">Calendário civil real (28/29/30/31 dias)</option>
+            </FC>
+          </div>
+          <div>
+            <div style={rotuloCampo}>Limite de colapso (% déficit nominal)</div>
+            <FC type="number" min="0" max="100" step="1" placeholder="Não definido" aria-label="Limite de colapso operacional (% de déficit nominal)" invalid={Boolean(eg.limiteColapso)} value={limiteColapso} onChange={e=>setLimiteColapso(e.target.value)} style={{fontSize:11.5}}/>
+            <ErroCampo>{eg.limiteColapso}</ErroCampo>
+            <div style={{fontSize:9.5,color:'var(--text-light)',marginTop:2,lineHeight:1.35}}>
+              {limiteColapso!=='' && Number.isFinite(parseFloat(limiteColapso))
+                ? `Colapso quando atendimento ≤ ${(100 - parseFloat(limiteColapso)).toFixed(1)}% da demanda nominal agregada.`
+                : 'Opcional. Quando vazio, o colapso é exibido como não definido.'}
+            </div>
+          </div>
+        </div>
+      </details>
+
       {tentouEnviar&&validacao.temErro&&(
         <div role="alert" style={{marginTop:12,fontSize:11,color:'var(--red)',background:'var(--red-pale)',borderRadius:'var(--radius-xs)',padding:'7px 10px',fontWeight:600}}>
           Corrija os campos destacados antes de simular.
@@ -2489,6 +2590,8 @@ function ResumoSimulacao({ resultados, simMeta, configRecolhida, onAlternarConfi
     ['Cenário', simMeta?.cenarioHidrologicoNome || 'Histórico'],
     ['Afluência', simMeta?.usarVazaoIncremental ? 'Incremental' : null],
     ['Propagação', simMeta?.propagarVertimentoSerie ? 'Vertimento montante→jusante' : null],
+    ['Calendário', simMeta?.calendarioMeses === 'civil_real' ? 'Civil real' : null],
+    ['Colapso', simMeta?.limiteColapso !== null && simMeta?.limiteColapso !== undefined ? `≥ ${simMeta.limiteColapso}% déficit` : null],
     ['Níveis meta', simMeta?.usarNiveisMeta ? 'aplicados' : 'não aplicados'],
   ].filter(([, v]) => v)
   return (
@@ -2525,7 +2628,7 @@ const PainelResultados = React.memo(function PainelResultados({ resultados, simM
 
       <div key={resultTab} className="aba-transicao">
       {resultTab==='indicadores' && (<>
-        <MetricsRow resultados={resultados} modo={modo}/>
+        <MetricsRow resultados={resultados} modo={modo} sistema={simMeta?.indicadoresSistema}/>
         <Charts resultados={resultados} params={simMeta?.params} modo={modo} usarNiveisMeta={simMeta?.usarNiveisMeta} soVolume/>
         <div className="sim-duas-col">
           <IndicadoresDesempenho resultados={resultados} sistema={simMeta?.indicadoresSistema}/>
@@ -2676,6 +2779,12 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
         divisaoParcialParalelo: Boolean(payload.divisao_parcial_paralelo),
         usarVazaoIncremental: Boolean(data.usar_vazao_incremental),
         propagarVertimentoSerie: Boolean(data.propagar_vertimento_serie),
+        calendarioMeses: data.calendario_meses || payload.calendario_meses || 'padrao_30',
+        limiteColapso: data.limite_colapso_deficit_percent ?? payload.limite_colapso_deficit_percent ?? null,
+        volumesMinimosResumo: payload.reservatorios
+          .filter(r => (parseFloat(r.volume_minimo_hm3) || 0) > 0)
+          .map(r => `${r.nome}: ${Number(r.volume_minimo_hm3).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} hm³`)
+          .join('; '),
         periodo: `${payload.mes_inicial}/${payload.ano_inicial}–${payload.mes_final}/${payload.ano_final}`,
         demandas: payload.reservatorios.map(r=>`${m3sToLps(r.demanda)} L/s`).join(', '),
         geradoEm: new Date(),
@@ -2728,6 +2837,9 @@ export default function SimuladorHidrico({ apiUrl, curvasOtimizadas, acudeInicia
           usar_niveis_meta: Boolean(simMeta?.usarNiveisMeta),
           vazao_conjunta_lps: simMeta?.vazaoConjunta ? m3sToLps(simMeta.vazaoConjunta) : 0,
           divisao_parcial_paralelo: Boolean(simMeta?.divisaoParcialParalelo),
+          calendario_meses: simMeta?.calendarioMeses || 'padrao_30',
+          limite_colapso_deficit_percent: simMeta?.limiteColapso ?? null,
+          volumes_minimos_resumo: simMeta?.volumesMinimosResumo || '',
         },
         resultados,
         indicadores_sistema: simMeta?.indicadoresSistema || {},

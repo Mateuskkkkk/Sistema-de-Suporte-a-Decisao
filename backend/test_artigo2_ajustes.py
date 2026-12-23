@@ -627,5 +627,43 @@ class Item5CalendarioCivilTests(unittest.TestCase):
         self.assertEqual(ev_mpar["calendario_meses"], "civil_real")
 
 
+class Item6RelatorioPdfTests(unittest.TestCase):
+    def test_pdf_com_novos_metadados_e_indicadores(self):
+        cliente = TestClient(main.app)
+        mundau = next(r for r in main.listar_reservatorios() if r["CORPO"] == "Mundaú")
+        cap = float(mundau["capacidade_hm3"])
+        r_sim = cliente.post("/api/simular", json={
+            "reservatorios": [{
+                "nome": "Mundaú", "cod": str(mundau["COD"]), "capacidade": cap,
+                "est_evap": str(mundau["Est. Evap."]),
+                "vol_inicial": cap * 0.5, "demanda": 0.25, "gatilho": 0.0,
+                "volume_minimo_hm3": 2.0,
+            }],
+            "modo": "Individual", "vazao_conjunta": 0.0,
+            "calendario_meses": "civil_real",
+            "limite_colapso_deficit_percent": 30.0,
+            "mes_inicial": "JAN", "ano_inicial": 2010, "mes_final": "DEZ", "ano_final": 2020,
+        })
+        self.assertEqual(r_sim.status_code, 200, r_sim.text)
+        dados = r_sim.json()
+        r_pdf = cliente.post("/api/relatorio/pdf", json={
+            "meta": {
+                "titulo": "Mundaú",
+                "modo": "Individual",
+                "periodo": "JAN/2010-DEZ/2020",
+                "cenario_hidrologico": "Série histórica",
+                "usar_niveis_meta": False,
+                "calendario_meses": "civil_real",
+                "limite_colapso_deficit_percent": 30.0,
+                "volumes_minimos_resumo": "Mundaú: 2,00 hm³",
+            },
+            "resultados": dados["resultados"],
+            "indicadores_sistema": dados["indicadores_sistema"],
+            "graficos_png": [],
+        })
+        self.assertEqual(r_pdf.status_code, 200, r_pdf.text)
+        self.assertTrue(r_pdf.content.startswith(b"%PDF"))
+
+
 if __name__ == "__main__":
     unittest.main()

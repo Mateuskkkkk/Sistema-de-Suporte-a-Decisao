@@ -499,14 +499,31 @@ function ParetoPanel({ dados, selecionada, onSelect }) {
   )
 }
 
-function MetricasSolucao({ s }) {
+function MetricasSolucao({ s, isMulti = false }) {
+  const falhaOtimizadaMulti = isMulti || s.indicador_falha_otimizado === 'meses_falha_qualquer_unidade'
+  const col = s.indicadores?.colapso_operacional
+  const colTxt = col?.definido ? `${col.meses_colapso} m` : 'Não definido'
+  const colDetalhe = col?.definido ? `${col.episodios_colapso} ep. (≤${num(col.fracao_minima_atendimento_percent, 1)}%)` : 'limite não informado'
+  const defPlan = s.deficit_planejado_hm3 ?? s.indicadores?.deficit_planejado_hm3
+  const defNPlan = s.deficit_nao_planejado_hm3 ?? s.indicadores?.deficit_nao_planejado_hm3
+  const defTot = s.deficit_total_hm3 ?? s.indicadores?.deficit_total_hm3 ?? s.deficit_hm3
   const itens = [
-    ['Meses com falha', `${s.meses_falha}`, `${num(s.garantia_percent)}% de garantia`],
+    [
+      falhaOtimizadaMulti ? 'Meses c/ falha (≥1 unid.)' : 'Meses com falha na regra',
+      `${s.meses_falha}`,
+      falhaOtimizadaMulti ? `indicador otimizado · ${num(s.garantia_percent)}%` : `${num(s.garantia_percent)}% de garantia`,
+    ],
+    ...(falhaOtimizadaMulti && s.indicadores_sistema
+      ? [['Falha simultânea', `${s.indicadores_sistema.meses_falha_simultanea ?? 0}`, 'unidades com demanda']]
+      : []),
     ['Água entregue', `${num(s.entregue_percent)}%`, `${num(s.entregue_hm3)} hm³`],
     ['Vazão média', `${num(s.vazao_media_lps)} L/s`, 'entregue no período'],
-    ['Déficit', `${num(s.deficit_hm3)} hm³`, 'não atendido'],
+    ['Déficit planejado', `${num(defPlan)} hm³`, 'D − A (racionamento)'],
+    ['Déficit não planejado', `${num(defNPlan)} hm³`, 'A − R (falha na regra)'],
+    ['Déficit total', `${num(defTot)} hm³`, 'D − R'],
     ['Déficit quadrático', `${num(s.deficit_quadratico_percent, 2)}%`, 'médio, da demanda'],
     ['Racionamento', `${s.meses_racionamento}`, 'meses abaixo do Normal'],
+    ['Colapso operacional', colTxt, colDetalhe],
     ['Volume mínimo', `${num(s.volume_minimo_percent)}%`, 'da capacidade'],
   ]
   return (
@@ -534,9 +551,12 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   const [atendTransfMulti, setAtendTransfMulti] = useState(100)
   const [divParcialMulti, setDivParcialMulti] = useState(false)
   const [multiItens, setMultiItens] = useState([
-    { nome: '', demandaM3s: 0.342, volInicialPct: 50, gatilhoPct: 30, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
-    { nome: '', demandaM3s: 0.272, volInicialPct: 50, gatilhoPct: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
+    { nome: '', demandaM3s: 0.342, volInicialPct: 50, gatilhoPct: 30, volumeMinimoHm3: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
+    { nome: '', demandaM3s: 0.272, volInicialPct: 50, gatilhoPct: 0, volumeMinimoHm3: 0, fracDurb: [...DEFAULT_SCENARIO.fracDurb], garantiaReq: [...DEFAULT_SCENARIO.garantiaReq] },
   ])
+  const [calendarioMeses, setCalendarioMeses] = useState('padrao_30')
+  const [volumeMinimoUnico, setVolumeMinimoUnico] = useState(0)
+  const [limiteColapso, setLimiteColapso] = useState('')
   const [resVisualizadoIdx, setResVisualizadoIdx] = useState(0)
   const [reservatorio, setReservatorio] = useState('')
   const [bounds, setBounds] = useState({ anoMin: 1911, mesMin: 1, anoMax: 2021, mesMax: 12 })
@@ -720,6 +740,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
       demandaM3s: 0.05,
       volInicialPct: 50,
       gatilhoPct: 0,
+      volumeMinimoHm3: 0,
       fracDurb: [...defsFaixas.fracDurb],
       garantiaReq: [...defsFaixas.garantiaReq],
     }])
@@ -872,6 +893,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
           demanda_m3s: Math.max(0, Number(it.demandaM3s) || 0),
           vol_inicial_percent: Math.min(100, Math.max(0, Number(it.volInicialPct) || 50)),
           gatilho_percent: Math.min(100, Math.max(0, Number(it.gatilhoPct) || 0)),
+          volume_minimo_hm3: Math.max(0, Number(it.volumeMinimoHm3) || 0),
           frac_durb: (it.fracDurb?.length === scenarioSnapshot.quantidadeFaixas) ? it.fracDurb : defs.fracDurb,
           garantia_req: (it.garantiaReq?.length === scenarioSnapshot.quantidadeFaixas) ? it.garantiaReq : defs.garantiaReq,
         })),
@@ -886,6 +908,8 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
         faixas_nomes: nomesConfigurados,
         nivel_min: nMin,
         nivel_max: nMax,
+        calendario_meses: calendarioMeses,
+        limite_colapso_deficit_percent: (limiteColapso === '' || limiteColapso === null) ? null : Number(limiteColapso),
       }
       const payloadMulti = usarPareto
         ? { ...comumMulti, populacao, geracoes, seed: 1, largura_minima: largPareto, criterio_entrega: criterioEntrega }
@@ -909,6 +933,9 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
         faixas_nomes: nomesConfigurados,
         nivel_min: nMin,
         nivel_max: nMax,
+        calendario_meses: calendarioMeses,
+        volume_minimo_hm3: Math.max(0, Number(volumeMinimoUnico) || 0),
+        limite_colapso_deficit_percent: (limiteColapso === '' || limiteColapso === null) ? null : Number(limiteColapso),
       }
       const payload = usarPareto
         ? { ...comum, populacao, geracoes, seed: 1, largura_minima: largPareto, criterio_entrega: criterioEntrega }
@@ -1042,32 +1069,51 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
   }
 
   const nomesResultado = result?.faixas_nomes || labelsForBands(scenario?.quantidadeFaixas)
-  const simulationRows = () => (resultVisualizado?.simulacao_historica || []).map(d => ({
-    'Mês/Ano': d.Data,
-    'Armazenamento Inicial (hm³)': Number(d['Armazenamento Inicial'] || 0),
-    'Armazenamento Final (hm³)': Number(d['Armazenamento Final'] || 0),
-    'Afluências (hm³/mês)': Number(d['Afluências (hm³/mês)'] || 0),
-    'Evaporação (hm³)': Number(d['Evaporação (hm³)'] || 0),
-    'Demanda Solicitada (m³/s)': Number(d['Demanda Solicitada (m³/s)'] || 0),
-    'Demanda Atendida (m³/s)': Number(d['Demanda Atendida (m³/s)'] || 0),
-    'Demanda Atendida (hm³)': Number(d['Demanda Atendida (m³/s)'] || 0) * 2.592,
-    'Racionamento (%)': Number(d['Racionamento (%)'] || 0),
-    'Vertimento (hm³)': Number(d['Vertimento (hm³)'] || 0),
-    'Falha': d.Falha || 'Não',
-    'Modo Operação': labelsAtivos[nomesResultado.indexOf(d['Modo Operação'])] || d['Modo Operação'] || labelsAtivos[0],
-  }))
+  const simulationRows = () => (resultVisualizado?.simulacao_historica || []).map(d => {
+    const diasMes = Number(d['Dias no Mês']) || 30
+    const fator = diasMes * 0.0864
+    return {
+      'Mês/Ano': d.Data,
+      'Dias no Mês': diasMes,
+      'Armazenamento Inicial (hm³)': Number(d['Armazenamento Inicial'] || 0),
+      'Armazenamento Final (hm³)': Number(d['Armazenamento Final'] || 0),
+      'Afluências (hm³/mês)': Number(d['Afluências (hm³/mês)'] || 0),
+      'Evaporação (hm³)': Number(d['Evaporação (hm³)'] || 0),
+      'Demanda Solicitada (m³/s)': Number(d['Demanda Solicitada (m³/s)'] || 0),
+      'Demanda Aplicada (m³/s)': Number(d['Demanda Aplicada (m³/s)'] ?? d['Demanda Solicitada (m³/s)'] ?? 0),
+      'Demanda Atendida (m³/s)': Number(d['Demanda Atendida (m³/s)'] || 0),
+      'Demanda Atendida (hm³)': Number(d['Demanda Atendida (m³/s)'] || 0) * fator,
+      'Déficit Planejado (m³/s)': Number(d['Déficit Planejado (m³/s)'] || 0),
+      'Déficit Não Planejado (m³/s)': Number(d['Déficit Não Planejado (m³/s)'] || 0),
+      'Déficit Total (m³/s)': Number(d['Déficit Total (m³/s)'] || 0),
+      'Déficit Planejado (hm³)': Number(d['Déficit Planejado (hm³)'] || 0),
+      'Déficit Não Planejado (hm³)': Number(d['Déficit Não Planejado (hm³)'] || 0),
+      'Déficit Total (hm³)': Number(d['Déficit Total (hm³)'] || 0),
+      'Racionamento (%)': Number(d['Racionamento (%)'] || 0),
+      'Vertimento (hm³)': Number(d['Vertimento (hm³)'] || 0),
+      'Falha': d.Falha || 'Não',
+      'Colapso Operacional': d['Colapso Operacional'] || 'N/A',
+      'Modo Operação': labelsAtivos[nomesResultado.indexOf(d['Modo Operação'])] || d['Modo Operação'] || labelsAtivos[0],
+    }
+  })
 
   const paretoRows = () => solucoesPareto.map((s, i) => ({
     'Solução': i + 1,
     Destaque: DESTAQUES.filter(d => resultadoBruto.destaques?.[d.chave] === i).map(d => d.titulo).join(', '),
+    'Indicador de Falha Otimizado': s.indicador_falha_otimizado || (isMultiResult ? 'meses_falha_qualquer_unidade' : 'meses_falha_na_regra'),
     'Meses com Falha': s.meses_falha,
+    ...(isMultiResult && s.indicadores_sistema ? { 'Meses com Falha Simultânea': s.indicadores_sistema.meses_falha_simultanea } : {}),
     'Garantia (%)': s.garantia_percent,
     'Água Entregue (%)': s.entregue_percent,
     'Água Entregue (hm³)': s.entregue_hm3,
     'Vazão Média (L/s)': s.vazao_media_lps,
+    'Déficit Planejado (hm³)': s.deficit_planejado_hm3 ?? s.indicadores?.deficit_planejado_hm3 ?? null,
+    'Déficit Não Planejado (hm³)': s.deficit_nao_planejado_hm3 ?? s.indicadores?.deficit_nao_planejado_hm3 ?? null,
+    'Déficit Total (hm³)': s.deficit_total_hm3 ?? s.indicadores?.deficit_total_hm3 ?? s.deficit_hm3,
     'Déficit (hm³)': s.deficit_hm3,
     'Déficit Quadrático Médio (%)': s.deficit_quadratico_percent,
     'Meses em Racionamento': s.meses_racionamento,
+    'Meses em Colapso': s.indicadores?.colapso_operacional?.definido ? s.indicadores.colapso_operacional.meses_colapso : 'Não definido',
     'Volume Mínimo (%)': s.volume_minimo_percent,
     ...Object.fromEntries((s.niveis_meta || []).map((n, k) => [`Nível Meta ${labelsAtivos[k + 1] || k + 1}`, Number(n.toFixed(4))])),
   }))
@@ -1377,6 +1423,11 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                               onChange={e => updateMultiItem(idx, { gatilhoPct: Number(e.target.value) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
                           </label>
                         </div>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span style={{ fontSize: 10, color: 'var(--text-light)', fontWeight: 700 }}>Vol. mín. operacional (hm³)</span>
+                          <input type="number" min="0" step="0.5" value={it.volumeMinimoHm3 ?? 0}
+                            onChange={e => updateMultiItem(idx, { volumeMinimoHm3: Math.max(0, Number(e.target.value) || 0) })} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                        </label>
                       </div>
                     ))}
                     {multiItens.length < 4 && (
@@ -1515,6 +1566,24 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                   <select className="opt-month opt-hydro-select" aria-label="Mês inicial do ano hidrológico" value={ninicio} onChange={e => setNinicio(Number(e.target.value))}>
                     {MESES_NOMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                   </select>
+                </div>
+                <div>
+                  <label className="opt-label">Calendário mensal</label>
+                  <select className="opt-month opt-hydro-select" aria-label="Calendário mensal" value={calendarioMeses} onChange={e => setCalendarioMeses(e.target.value)}>
+                    <option value="padrao_30">Mês padronizado (30 dias)</option>
+                    <option value="civil_real">Calendário civil real (28/29/30/31 dias)</option>
+                  </select>
+                </div>
+                {escopo === 'unico' && (
+                  <div>
+                    <label className="opt-label">Volume mínimo operacional (hm³)</label>
+                    <input type="number" min="0" step="0.5" value={volumeMinimoUnico} onChange={e => setVolumeMinimoUnico(Math.max(0, Number(e.target.value) || 0))} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                  </div>
+                )}
+                <div>
+                  <label className="opt-label">Limite de colapso (% déficit nominal)</label>
+                  <input type="number" min="0" max="100" step="1" placeholder="Não definido" value={limiteColapso} onChange={e => setLimiteColapso(e.target.value)} style={{ width: '100%', padding: '5px 6px', fontSize: 12 }} />
+                  <p className="opt-metodo-desc">Apenas saída de avaliação; não altera os objetivos do PSO ou NSGA-II.</p>
                 </div>
               </div>
             </details>
@@ -1705,7 +1774,7 @@ export default function OtimizadorMeta({ apiUrl, onApplyCurvas, acudeInicial, da
                   <div className="opt-section-title">
                     Desempenho do hidrossistema ({resultadoBruto.modo} · {resListaResult.map(r => r.nome).join(' + ')})
                   </div>
-                  <MetricasSolucao s={result} />
+                  <MetricasSolucao s={result} isMulti />
                   {resultadoBruto.referencia_sem_racionamento && !isPareto && (
                     <div style={{ fontSize: 11.5, color: 'var(--text-light)', marginBottom: 10 }}>
                       Sem níveis meta: <strong style={{ color: 'var(--text)' }}>{resultadoBruto.referencia_sem_racionamento.meses_falha} meses com falha</strong> ({num(resultadoBruto.referencia_sem_racionamento.garantia_percent)}% de garantia, {num(resultadoBruto.referencia_sem_racionamento.entregue_percent)}% da demanda entregue).

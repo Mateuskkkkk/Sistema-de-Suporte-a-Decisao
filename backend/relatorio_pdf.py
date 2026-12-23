@@ -116,13 +116,29 @@ def gerar_relatorio_pdf(payload: dict) -> bytes:
 
     # 1. Configuração do cenário
     _secao(pdf, "1. Configuração do cenário simulado")
+    calendario_val = meta.get("calendario_meses") or "padrao_30"
+    calendario_txt = (
+        "Calendário civil real (28/29/30/31 dias)"
+        if calendario_val == "civil_real"
+        else "Mês padronizado (30 dias)"
+    )
+    lim_col = meta.get("limite_colapso_deficit_percent")
+    colapso_txt = (
+        f">= {_fmt_num(lim_col, 1)}% de déficit nominal (atend. <= {_fmt_num(100.0 - float(lim_col), 1)}%)"
+        if lim_col is not None
+        else "Não definido"
+    )
     pares_meta = [
         ("Cenário / Hidrossistema", meta.get("titulo") or ", ".join(r.get("reservatorio", "") for r in resultados)),
         ("Modo de operação", meta.get("modo") or ind_sis.get("modo") or "Individual"),
         ("Período simulado", meta.get("periodo") or "-"),
+        ("Calendário mensal", calendario_txt),
         ("Cenário hidrológico", meta.get("cenario_hidrologico") or "Série histórica"),
         ("Níveis meta (racionamento)", "Ativados" if meta.get("usar_niveis_meta") else "Não aplicados"),
+        ("Limite de colapso operacional", colapso_txt),
     ]
+    if meta.get("volumes_minimos_resumo"):
+        pares_meta.append(("Volume mínimo operacional", meta.get("volumes_minimos_resumo")))
     if meta.get("vazao_conjunta_lps"):
         pares_meta.append(("Vazão conjunta / transferência", f"{_fmt_num(meta.get('vazao_conjunta_lps'), 1)} L/s"))
     if meta.get("divisao_parcial_paralelo"):
@@ -137,17 +153,19 @@ def gerar_relatorio_pdf(payload: dict) -> bytes:
         pdf.set_font("Helvetica", "", 8.5)
         pdf.multi_cell(0, 5.5, _txt(valor), new_x="LMARGIN", new_y="NEXT")
 
-    # 2. Indicadores por reservatório (Hashimoto + balanço)
-    _secao(pdf, "2. Indicadores de desempenho por reservatório (Hashimoto et al., 1982)")
+    # 2. Indicadores por reservatório (cumprimento da regra vs. serviço nominal)
+    _secao(pdf, "2. Indicadores de desempenho - cumprimento da regra (demanda autorizada)")
     largura_util = pdf.w - pdf.l_margin - pdf.r_margin  # ~182 mm
     cab = [
         "Reservatório", "Confiab. (%)", "Resil. (%)", "Vulner. (%)",
-        "Falhas", "Atend. (%)", "Déficit (hm3)", "Evap. (hm3)", "Vert. (hm3)",
+        "Falhas", "Atend. (%)", "Déf. n. pl.", "Evap. (hm3)", "Vert. (hm3)",
     ]
     largs = [38, 18, 17, 18, 15, 18, 20, 19, 19]
     alins = ["L", "R", "R", "R", "R", "R", "R", "R", "R"]
     linhas = []
     usa_fonte = False
+    usa_resil_conv = False
+    linhas_serv = []
     for r in resultados:
         ind = r.get("indicadores") or {}
         dados = r.get("dados") or []
@@ -155,18 +173,63 @@ def gerar_relatorio_pdf(payload: dict) -> bytes:
         vert_tot = sum(float(d.get("Vertimento (hm³)", 0.0) or 0.0) for d in dados)
         if float(ind.get("fonte_complementar_total_hm3") or 0.0) > 0:
             usa_fonte = True
+        if ind.get("resiliencia_por_convencao"):
+            usa_resil_conv = True
+        def_nplan = ind.get("deficit_nao_planejado_hm3")
+        if def_nplan is None:
+            def_nplan = ind.get("deficit_acumulado_hm3")
         linhas.append([
             str(r.get("reservatorio", ""))[:24],
             _fmt_num(ind.get("confiabilidade_percent"), 2),
             _fmt_num(ind.get("resiliencia_percent"), 2),
             _fmt_num(ind.get("vulnerabilidade_percent"), 2),
             str(int(ind.get("meses_falha") or 0)),
-            _fmt_num(ind.get("atendimento_demanda_aplicada_percent"), 2),
-            _fmt_num(ind.get("deficit_acumulado_hm3"), 2),
+            _fmt_num(ind.get("atendimento_autorizada_percent", ind.get("atendimento_demanda_aplicada_percent")), 2),
+            _fmt_num(def_nplan, 2),
             _fmt_num(evap_tot, 1),
             _fmt_num(vert_tot, 1),
         ])
+        col = ind.get("colapso_operacional") or {}
+        if col.get("definido"):
+            col_txt = f"{int(col.get('meses_colapso') or 0)} m ({int(col.get('episodios_colapso') or 0)} ep.)"
+        else:
+            col_txt = "Não definido"
+        linhas_serv.append([
+            str(r.get("reservatorio", ""))[:22],
+            _fmt_num(ind.get("atendimento_nominal_percent", ind.get("atendimento_demanda_solicitada_percent")), 2),
+            _fmt_num(ind.get("deficit_planejado_hm3"), 2),
+            _fmt_num(def_nplan, 2),
+            _fmt_num(ind.get("deficit_total_hm3"), 2),
+            str(int(ind.get("meses_racionamento_planejado", ind.get("meses_racionamento")) or 0)),
+            col_txt,
+        ])
     _tabela(pdf, cab, linhas, largs, alins)
+
+    if usa_resil_conv:
+        pdf.ln(1)
+        pdf.set_font("Helvetica", "I", 7.5)
+        pdf.set_text_color(91, 107, 125)
+        pdf.multi_cell(
+            0,
+            4,
+            _txt("Nota: resiliência de 100% em períodos sem falha decorre de convenção adotada e não representa recuperação observada."),
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+        pdf.set_text_color(15, 23, 42)
+
+    pdf.ln(2.5)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_text_color(51, 65, 85)
+    pdf.cell(0, 5.5, _txt("Serviço nominal, decomposição de déficits e colapso operacional (demanda agregada)"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(15, 23, 42)
+    _tabela(
+        pdf,
+        ["Reservatório", "Atend. nom. (%)", "Déf. plan. (hm3)", "Déf. n. plan. (hm3)", "Déf. total (hm3)", "Racion. (m)", "Colapso op."],
+        linhas_serv,
+        [36, 22, 24, 26, 24, 18, 32],
+        ["L", "R", "R", "R", "R", "R", "C"],
+    )
 
     if usa_fonte:
         pdf.ln(2)
@@ -193,12 +256,19 @@ def gerar_relatorio_pdf(payload: dict) -> bytes:
     if modo_sis in {"paralelo", "serie"} and len(resultados) > 1:
         _secao(pdf, "3. Indicadores do hidrossistema")
         linhas_sis = [
-            ["Meses simulados", str(ind_sis.get("meses", "-"))],
-            ["Falhas sistêmicas simultâneas", str(ind_sis.get("falhas_sistemicas", 0))],
+            ["Meses avaliáveis no sistema", f"{ind_sis.get('meses_avaliaveis_sistema', ind_sis.get('meses', '-'))} / {ind_sis.get('meses', '-')}"],
+            [
+                "Meses com falha em ao menos uma unidade",
+                f"{ind_sis.get('meses_falha_qualquer_unidade', 0)} (garantia {_fmt_num(ind_sis.get('garantia_qualquer_unidade_percent'), 2, '%')})",
+            ],
+            [
+                "Meses com falha simultânea (unidades c/ demanda)",
+                f"{ind_sis.get('meses_falha_simultanea', 0)} (garantia {_fmt_num(ind_sis.get('garantia_simultanea_percent'), 2, '%')})",
+            ],
         ]
         if modo_sis == "paralelo":
             linhas_sis.extend([
-                ["Meses com falha na demanda conjunta", str(ind_sis.get("meses_falha_demanda_conjunta", 0))],
+                ["Meses com falha na demanda conjunta (ponto de atendimento)", str(ind_sis.get("meses_falha_demanda_conjunta", 0))],
                 ["Atendimento da demanda conjunta", _fmt_num(ind_sis.get("atendimento_demanda_conjunta_percent"), 2, "%")],
                 ["Trocas de unidade responsável", str(ind_sis.get("mudancas_de_responsavel", 0))],
                 ["Meses com divisão parcial da demanda", str(ind_sis.get("meses_divisao_parcial", 0))],
@@ -209,7 +279,7 @@ def gerar_relatorio_pdf(payload: dict) -> bytes:
                 ["Volume total transferido", _fmt_num(ind_sis.get("volume_transferido_hm3"), 2, " hm3")],
                 ["Acionamentos da transferência", str(ind_sis.get("acionamentos_transferencia", 0))],
             ])
-        _tabela(pdf, ["Indicador do sistema", "Valor"], linhas_sis, [122, 60], ["L", "R"])
+        _tabela(pdf, ["Indicador do sistema", "Valor"], linhas_sis, [118, 64], ["L", "R"])
 
     # 4. Distribuição de estados operacionais
     linhas_est = []
