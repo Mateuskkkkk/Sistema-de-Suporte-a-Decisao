@@ -142,6 +142,7 @@ class Reservatorio(BaseModel):
     # opções avançadas (desligadas por padrão)
     fonte_complementar: float = 0.0  # m³/s
     fonte_complementar_modo: str = "falha"
+    limite_colapso_deficit_percent: Optional[float] = None
     serie_personalizada: Optional[List[dict]] = None
     cav_personalizada: Optional[List[dict]] = None
     evaporacao_personalizada_mm: Optional[List[float]] = None
@@ -168,6 +169,8 @@ class Reservatorio(BaseModel):
             raise ValueError(f"{nome}: modo de fonte complementar inválido ({self.fonte_complementar_modo}).")
         if self.evaporacao_personalizada_mm is not None and len(self.evaporacao_personalizada_mm) != 12:
             raise ValueError(f"{nome}: a evaporação personalizada deve conter exatamente 12 valores mensais.")
+        if self.limite_colapso_deficit_percent is not None and not (0.0 <= float(self.limite_colapso_deficit_percent) <= 100.0):
+            raise ValueError(f"{nome}: o limite de colapso operacional deve estar entre 0 e 100%.")
         return self
 
 
@@ -191,6 +194,7 @@ class SimulacaoRequest(BaseModel):
     divisao_parcial_paralelo: bool = False
     usar_vazao_incremental: bool = False
     propagar_vertimento_serie: bool = False
+    limite_colapso_deficit_percent: Optional[float] = None
 
     @model_validator(mode="after")
     def validar(self):
@@ -211,6 +215,8 @@ class SimulacaoRequest(BaseModel):
             erros.append(f"Cenário hidrológico desconhecido: {self.cenario_hidrologico}.")
         if not 0.0 <= self.fator_afluencia_percent <= 500.0:
             erros.append("O percentual da afluência deve estar entre 0 e 500%.")
+        if self.limite_colapso_deficit_percent is not None and not (0.0 <= float(self.limite_colapso_deficit_percent) <= 100.0):
+            erros.append("O limite de colapso operacional deve estar entre 0 e 100%.")
         if self.cenario_hidrologico == "seca_repetida":
             if self.seca_ano_inicial is None or self.seca_ano_final is None:
                 erros.append("Informe os anos inicial e final da seca a repetir.")
@@ -783,10 +789,11 @@ def carregar_regras_simulador(conexao, reservatorio, usar_niveis_meta):
     return regras_mes
 
 
-def montar_registros_simulador(serie, saida, modo_id):
+def montar_registros_simulador(serie, saida, modo_id, limite_colapso_deficit_percent=None):
     registros = []
     n = len(serie["datas"])
     fatores_t = np.asarray(saida.get("fator_hm3_m3s", np.full(n, HM3_POR_M3S, dtype=float)), dtype=float)
+    frac_min_col = None if limite_colapso_deficit_percent is None else (1.0 - float(limite_colapso_deficit_percent) / 100.0)
     for i, data in enumerate(serie["datas"]):
         fator_i = float(fatores_t[i])
         dem_nom = float(saida["demanda_solicitada"][i])
@@ -795,6 +802,10 @@ def montar_registros_simulador(serie, saida, modo_id):
         def_plan = dem_nom - dem_ap
         def_nplan = dem_ap - dem_at
         def_tot = dem_nom - dem_at
+        if frac_min_col is None or dem_nom * fator_i <= 1e-12:
+            colapso_txt = "N/A"
+        else:
+            colapso_txt = "Sim" if (dem_at / dem_nom) <= frac_min_col + 1e-9 else "Não"
         registro = {
             "nome_reservatorio": serie["nome_reservatorio"],
             "Ano": int(serie["anos"][i]),
@@ -821,6 +832,7 @@ def montar_registros_simulador(serie, saida, modo_id):
             "Evaporação (hm³)": float(saida["evaporacao_hm3"][i]),
             "Vertimento (hm³)": float(saida["vertimento_hm3"][i]),
             "Falha": saida["falha"][i],
+            "Colapso Operacional": colapso_txt,
             "Modo Operação": saida["modo_operacao"][i],
             "Afluências (hm³/mês)": float(serie["vazoes_m3s"][i] * fator_i),
         }
@@ -882,14 +894,18 @@ def processar_simulacao_api(req: SimulacaoRequest):
         raise HTTPException(status_code=400, detail=str(erro))
 
     modo_id = normalizar_modo_simulacao(req.modo)
-    resultados = [
-        {
+    resultados = []
+    for i in range(len(series)):
+        lim_col_i = (
+            req.reservatorios[i].limite_colapso_deficit_percent
+            if req.reservatorios[i].limite_colapso_deficit_percent is not None
+            else req.limite_colapso_deficit_percent
+        )
+        resultados.append({
             "reservatorio": req.reservatorios[i].nome,
-            "dados": montar_registros_simulador(series[i], saidas[i], modo_id),
-            "indicadores": indicadores_desempenho(saidas[i]),
-        }
-        for i in range(len(series))
-    ]
+            "dados": montar_registros_simulador(series[i], saidas[i], modo_id, limite_colapso_deficit_percent=lim_col_i),
+            "indicadores": indicadores_desempenho(saidas[i], limite_colapso_deficit_percent=lim_col_i),
+        })
     acudes_sem_incremental = [
         series[i]["nome_reservatorio"]
         for i in range(len(series))
@@ -898,7 +914,10 @@ def processar_simulacao_api(req: SimulacaoRequest):
     return {
         "status": "sucesso",
         "resultados": resultados,
-        "indicadores_sistema": indicadores_sistema(saidas, req.modo),
+        "indicadores_sistema": indicadores_sistema(
+            saidas, req.modo, limite_colapso_deficit_percent=req.limite_colapso_deficit_percent
+        ),
+        "limite_colapso_deficit_percent": req.limite_colapso_deficit_percent,
         "cenario_hidrossistema": cenario_hidrossistema_ativo,
         "usar_vazao_incremental": req.usar_vazao_incremental,
         "propagar_vertimento_serie": bool(req.propagar_vertimento_serie and modo_id == "serie"),

@@ -84,6 +84,7 @@ class ParetoPayload(BaseModel):
     populacao: int = Field(80, ge=20, le=400)
     geracoes: int = Field(60, ge=5, le=500)
     seed: Optional[int] = 1
+    limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
 
 
 @njit(cache=CACHE_NUMBA)
@@ -250,6 +251,7 @@ def preparar_dados(payload: ParetoPayload):
         "frac_durb": np.asarray(payload.frac_durb, dtype=float),
         "frac_dsup": np.asarray(payload.frac_dsup, dtype=float),
         "criterio_entrega": payload.criterio_entrega,
+        "limite_colapso_deficit_percent": payload.limite_colapso_deficit_percent,
     }
 
 
@@ -280,7 +282,7 @@ def descrever_solucao(problema, x, nomes):
         "racionamento": rac_arr,
         "fator_hm3_m3s": fatores_arr,
         "escopo_demanda": "agregada",
-    })
+    }, limite_colapso_deficit_percent=d.get("limite_colapso_deficit_percent"))
     ind_por_uso = {}
     frac_at_arr = np.where(dem_ap_arr > 0, np.minimum(1.0, dem_at_arr / np.where(dem_ap_arr > 0, dem_ap_arr, 1.0)), 1.0)
     for uso_nome, d_uso, f_uso in [
@@ -291,6 +293,7 @@ def descrever_solucao(problema, x, nomes):
             m_u = calcular_metricas_demanda(
                 np.full(n, d_uso, dtype=float), d_uso * f_uso[est_arr], d_uso * f_uso[est_arr] * frac_at_arr,
                 fatores_arr, escopo_demanda=uso_nome,
+                limite_colapso_deficit_percent=d.get("limite_colapso_deficit_percent"),
             )
             m_u["rateio_escassez"] = "proporcional_a_demanda_autorizada_do_estado"
             ind_por_uso[uso_nome] = m_u

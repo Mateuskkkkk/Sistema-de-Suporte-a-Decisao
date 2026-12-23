@@ -313,5 +313,60 @@ class Item2DeficitsERrvTests(unittest.TestCase):
         )
 
 
+class Item3ColapsoOperacionalTests(unittest.TestCase):
+    def test_sem_limite_nao_classifica(self):
+        c = simulador.calcular_colapso_operacional([0.1, 0.1], [0.1, 0.1], [0.0, 0.0], np.array([K, K]), None)
+        self.assertFalse(c["definido"])
+        self.assertEqual(c["status"], "não definido")
+        self.assertIsNone(c["meses_colapso"])
+
+    def test_limiar_30_por_cento_inclui_igualdade(self):
+        # D = 100 L/s, limite = 30% => colapso se R <= 70 L/s
+        D = [0.100, 0.100, 0.100]
+        A = [0.100, 0.100, 0.100]
+        R = [0.071, 0.070, 0.069]
+        c = simulador.calcular_colapso_operacional(D, A, R, np.array([K, K, K]), 30.0)
+        self.assertTrue(c["definido"])
+        self.assertEqual(c["status"], "avaliado")
+        self.assertEqual(c["denominador_meses_avaliados"], 3)
+        self.assertEqual(c["meses_colapso"], 2)  # 70 e 69 L/s
+        self.assertEqual(c["episodios_colapso"], 1)
+        self.assertEqual(c["maior_duracao_colapso_meses"], 2)
+        self.assertAlmostEqual(c["deficit_total_colapso_hm3"], (0.030 + 0.031) * K, places=6)
+
+    def test_entrega_70_com_autorizada_70_e_colapso_sem_falha_regra(self):
+        m = simulador.calcular_metricas_demanda(
+            [0.100], [0.070], [0.070], np.array([K]), limite_colapso_deficit_percent=30.0
+        )
+        self.assertEqual(m["rrv_cumprimento_regra"]["meses_falha"], 0)
+        self.assertEqual(m["colapso_operacional"]["meses_colapso"], 1)
+
+    def test_meses_sem_demanda_excluidos_e_episodios_separados(self):
+        D = [0.100, 0.100, 0.0, 0.100, 0.100, 0.100]
+        A = D
+        R = [0.050, 0.090, 0.0, 0.060, 0.065, 0.090]
+        c = simulador.calcular_colapso_operacional(D, A, R, np.full(6, K), 30.0)
+        self.assertEqual(c["denominador_meses_avaliados"], 5)
+        self.assertEqual(c["meses_colapso"], 3)
+        self.assertEqual(c["episodios_colapso"], 2)
+        self.assertEqual(c["maior_duracao_colapso_meses"], 2)
+
+    def test_colapso_nao_altera_otimizacao_pareto(self):
+        ev_sem = [json.loads(e[6:]) for e in op.pareto_generator(op.ParetoPayload(
+            reservatorio="Mundaú", durb_m3s=0.25, frac_durb=[1, 1, 0.8, 0.5], frac_dsup=[1, 0.8, 0.5, 0],
+            ninicio=7, seed=1, populacao=24, geracoes=6, limite_colapso_deficit_percent=None,
+        ))][-1]
+        ev_com = [json.loads(e[6:]) for e in op.pareto_generator(op.ParetoPayload(
+            reservatorio="Mundaú", durb_m3s=0.25, frac_durb=[1, 1, 0.8, 0.5], frac_dsup=[1, 0.8, 0.5, 0],
+            ninicio=7, seed=1, populacao=24, geracoes=6, limite_colapso_deficit_percent=30.0,
+        ))][-1]
+        self.assertEqual(
+            [(s["meses_falha"], s["entregue_hm3"]) for s in ev_sem["solucoes"]],
+            [(s["meses_falha"], s["entregue_hm3"]) for s in ev_com["solucoes"]],
+        )
+        self.assertFalse(ev_sem["solucoes"][0]["indicadores"]["colapso_operacional"]["definido"])
+        self.assertTrue(ev_com["solucoes"][0]["indicadores"]["colapso_operacional"]["definido"])
+
+
 if __name__ == "__main__":
     unittest.main()

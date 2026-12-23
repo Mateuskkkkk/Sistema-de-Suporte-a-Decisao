@@ -68,6 +68,7 @@ class ReservatorioMultiItem(BaseModel):
     gatilho_percent: float = Field(0.0, ge=0.0, le=100.0)
     frac_durb: Optional[List[float]] = None
     garantia_req: Optional[List[float]] = None
+    limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
 
 
 class LimitesMultiPayload(BaseModel):
@@ -94,6 +95,7 @@ class BaseMultiPayload(BaseModel):
     nivel_min: float = Field(NIVEL_MIN, ge=0.05, le=0.85)
     nivel_max: float = Field(NIVEL_MAX, ge=0.15, le=0.98)
     seed: Optional[int] = 1
+    limite_colapso_deficit_percent: Optional[float] = Field(None, ge=0.0, le=100.0)
 
 
 class SimularMultiPayload(BaseMultiPayload):
@@ -373,6 +375,7 @@ def preparar_dados_multi(payload: BaseMultiPayload):
         "ano_inicio": int(datas[0][0]),
         "mes_fim": int(datas[-1][1]),
         "ano_fim": int(datas[-1][0]),
+        "limite_colapso_deficit_percent": payload.limite_colapso_deficit_percent,
     }
 
 
@@ -758,7 +761,8 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
     )
 
     saidas_harmonizadas = _saidas_de_detalhes_multi(d, detalhes)
-    ind_sistema = indicadores_sistema(saidas_harmonizadas, d["modo_rotulo"])
+    lim_col_sys = d.get("limite_colapso_deficit_percent")
+    ind_sistema = indicadores_sistema(saidas_harmonizadas, d["modo_rotulo"], limite_colapso_deficit_percent=lim_col_sys)
 
     demanda_normal_total = d["dem_norm_sys_hm3"] * n_meses
     obj_entrega = float(def_quad_sys) if criterio_entrega == "gradual" else -float(entregue_sys)
@@ -771,7 +775,8 @@ def _montar_resumo_multi(d, x_vec, escala=1.0, ordenar_por_res=True, incluir_sim
         fis = d["fisicos"][r]
         item = d["itens"][r]
         vols_r = np.where(np.isfinite(vols_hist[r]), vols_hist[r], 0.0)
-        ind_r = indicadores_desempenho(saidas_harmonizadas[r])
+        lim_col_r = item.limite_colapso_deficit_percent if item.limite_colapso_deficit_percent is not None else lim_col_sys
+        ind_r = indicadores_desempenho(saidas_harmonizadas[r], limite_colapso_deficit_percent=lim_col_r)
         entry = {
             "nome": fis["nome"],
             "cod": fis["cod"],

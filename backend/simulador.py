@@ -21,6 +21,7 @@ SEGUNDOS_MES_PADRAO = 2_592_000.0
 HM3_POR_M3S = SEGUNDOS_MES_PADRAO / 1e6
 TOLERANCIA_FALHA_HM3 = 1e-9
 TOLERANCIA_DEMANDA_HM3 = 1e-12
+TOLERANCIA_COLAPSO = 1e-9
 
 
 def houve_falha_volumetrica(
@@ -592,12 +593,83 @@ def _calcular_rrv(dem_hm3, def_hm3, falha_bool, base_nome):
     }
 
 
+def calcular_colapso_operacional(
+    nominal_m3s,
+    autorizada_m3s,
+    atendida_m3s,
+    fatores_t,
+    limite_deficit_percent=None,
+    escopo_demanda="agregada",
+):
+    """Avalia colapso operacional configurável: R/D <= (1 - limite/100) + tol.
+
+    É exclusivamente um indicador de avaliação e não altera nenhuma função
+    objetivo nem restrição dos otimizadores.
+    """
+    if limite_deficit_percent is None:
+        return {
+            "definido": False,
+            "status": "não definido",
+            "escopo_demanda": escopo_demanda,
+            "limite_deficit_percent": None,
+            "fracao_minima_atendimento_percent": None,
+            "tolerancia_numerica": TOLERANCIA_COLAPSO,
+            "denominador_meses_avaliados": 0,
+            "meses_colapso": None,
+            "percentual_meses_colapso": None,
+            "episodios_colapso": None,
+            "maior_duracao_colapso_meses": None,
+            "deficit_total_colapso_hm3": None,
+            "deficit_nao_planejado_colapso_hm3": None,
+        }
+
+    lim = float(limite_deficit_percent)
+    if not (0.0 <= lim <= 100.0):
+        raise ValueError("O limite de colapso operacional deve estar entre 0 e 100% de déficit.")
+
+    D = np.asarray(nominal_m3s, dtype=float)
+    A = np.asarray(autorizada_m3s, dtype=float)
+    R = np.asarray(atendida_m3s, dtype=float)
+    K = np.asarray(fatores_t, dtype=float)
+    D_hm3 = D * K
+    A_hm3 = A * K
+    R_hm3 = R * K
+
+    frac_min = 1.0 - lim / 100.0
+    aplicavel = D_hm3 > TOLERANCIA_DEMANDA_HM3
+    razao = np.where(aplicavel, R_hm3 / np.where(aplicavel, D_hm3, 1.0), 1.0)
+    em_colapso = aplicavel & (razao <= frac_min + TOLERANCIA_COLAPSO)
+
+    denom = int(aplicavel.sum())
+    meses_col = int(em_colapso.sum())
+    eventos, dur_max, _ = _episodios(em_colapso)
+    def_tot_col = float(np.sum(np.maximum(0.0, D_hm3 - R_hm3)[em_colapso])) if meses_col else 0.0
+    def_nplan_col = float(np.sum(np.maximum(0.0, A_hm3 - R_hm3)[em_colapso])) if meses_col else 0.0
+
+    return {
+        "definido": True,
+        "status": "avaliado",
+        "escopo_demanda": escopo_demanda,
+        "limite_deficit_percent": round(lim, 4),
+        "fracao_minima_atendimento_percent": round(frac_min * 100.0, 4),
+        "tolerancia_numerica": TOLERANCIA_COLAPSO,
+        "denominador_meses_avaliados": denom,
+        "meses_colapso": meses_col,
+        "percentual_meses_colapso": round(100.0 * meses_col / denom, 4) if denom > 0 else None,
+        "episodios_colapso": len(eventos),
+        "maior_duracao_colapso_meses": dur_max,
+        "deficit_total_colapso_hm3": round(def_tot_col, 6),
+        "deficit_nao_planejado_colapso_hm3": round(def_nplan_col, 6),
+    }
+
+
 def calcular_metricas_demanda(
     nominal_m3s,
     autorizada_m3s,
     atendida_m3s,
     fatores_t,
     escopo_demanda="agregada",
+    limite_colapso_deficit_percent=None,
 ):
     """Decompõe déficits (planejado, não planejado, total) e RRV por perspectiva."""
     D = np.asarray(nominal_m3s, dtype=float)
@@ -673,10 +745,13 @@ def calcular_metricas_demanda(
         "excedente_atendimento_sobre_autorizada_hm3": round(exc_at_sobre_aut_hm3, 6),
         "rrv_cumprimento_regra": rrv_regra,
         "rrv_servico_nominal": rrv_servico,
+        "colapso_operacional": calcular_colapso_operacional(
+            D, A, R, K, limite_deficit_percent=limite_colapso_deficit_percent, escopo_demanda=escopo_demanda
+        ),
     }
 
 
-def indicadores_desempenho(saida):
+def indicadores_desempenho(saida, limite_colapso_deficit_percent=None):
     """Confiabilidade, resiliência e vulnerabilidade (Hashimoto et al., 1982).
 
     Mantém os campos originais (referentes à demanda autorizada/aplicada após
@@ -692,7 +767,16 @@ def indicadores_desempenho(saida):
     racionamento = np.asarray(saida["racionamento"], dtype=float)
     escopo = str(saida.get("escopo_demanda", "agregada"))
 
-    metricas = calcular_metricas_demanda(solicitada, aplicada, atendida, fatores_t, escopo_demanda=escopo)
+    limite_colapso = (
+        saida.get("limite_colapso_deficit_percent")
+        if limite_colapso_deficit_percent is None
+        else limite_colapso_deficit_percent
+    )
+    metricas = calcular_metricas_demanda(
+        solicitada, aplicada, atendida, fatores_t,
+        escopo_demanda=escopo,
+        limite_colapso_deficit_percent=limite_colapso,
+    )
     rrv_regra = metricas["rrv_cumprimento_regra"]
 
     # Preserva exatamente o cálculo legado para confiabilidade/resiliência/vulnerabilidade
@@ -730,7 +814,7 @@ def indicadores_desempenho(saida):
     }
 
 
-def indicadores_sistema(saidas, modo):
+def indicadores_sistema(saidas, modo, limite_colapso_deficit_percent=None):
     """Indicadores do conjunto de reservatórios (modos Individual, Série e Paralelo)."""
     modo_id = normalizar_modo_simulacao(modo)
     if not saidas:
@@ -808,7 +892,9 @@ def indicadores_sistema(saidas, modo):
         vol_sol_conj = float(sol_hm3.sum())
         vol_at_conj = float(at_hm3.sum())
         metricas_conj = calcular_metricas_demanda(
-            solicitada, aplicada_total, atendida, fatores_t, escopo_demanda="demanda_conjunta"
+            solicitada, aplicada_total, atendida, fatores_t,
+            escopo_demanda="demanda_conjunta",
+            limite_colapso_deficit_percent=limite_colapso_deficit_percent,
         )
         resultado.update({
             "denominador_meses_demanda_conjunta": denom_conj,

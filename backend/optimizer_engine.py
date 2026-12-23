@@ -40,6 +40,7 @@ class SimularPayload(BaseModel):
     nivel_min: float = 0.10
     nivel_max: float = 0.90
     seed: Optional[int] = None
+    limite_colapso_deficit_percent: Optional[float] = None
 
 
 def nomes_faixas(
@@ -555,6 +556,8 @@ def funcao_objetivo_pso(x_matrix, aflu_hm3, evap_serie_m, dem_total_hm3, ret_vec
 def simular_generator(payload: SimularPayload):
     try:
         validar_faixas_payload(payload)
+        if payload.limite_colapso_deficit_percent is not None and not (0.0 <= float(payload.limite_colapso_deficit_percent) <= 100.0):
+            raise ValueError("O limite de colapso operacional deve estar entre 0 e 100%.")
         faixas_nomes = nomes_faixas(payload.quantidade_faixas, payload.faixas_nomes)
         aflu, evap, cap_hm3, cav_vol, cav_area = carregar_dados_fisicos(
             payload.reservatorio, payload.mes_inicio, payload.ano_inicio, payload.mes_fim, payload.ano_fim
@@ -640,7 +643,7 @@ def simular_generator(payload: SimularPayload):
             "racionamento": rac_arr,
             "fator_hm3_m3s": fatores_arr,
             "escopo_demanda": "agregada",
-        })
+        }, limite_colapso_deficit_percent=payload.limite_colapso_deficit_percent)
         indicadores_por_uso = {}
         if payload.durb_m3s > 0.0 or payload.dsupl_m3s > 0.0:
             frac_at_arr = np.where(dem_ap_arr > 0, np.minimum(1.0, dem_at_arr / np.where(dem_ap_arr > 0, dem_ap_arr, 1.0)), 1.0)
@@ -654,7 +657,11 @@ def simular_generator(payload: SimularPayload):
                     nom_u = np.full(n_sim, d_uso, dtype=float)
                     ap_u = d_uso * f_uso[est_arr]
                     at_u = ap_u * frac_at_arr
-                    m_u = calcular_metricas_demanda(nom_u, ap_u, at_u, fatores_arr, escopo_demanda=uso_nome)
+                    m_u = calcular_metricas_demanda(
+                        nom_u, ap_u, at_u, fatores_arr,
+                        escopo_demanda=uso_nome,
+                        limite_colapso_deficit_percent=payload.limite_colapso_deficit_percent,
+                    )
                     m_u["rateio_escassez"] = "proporcional_a_demanda_autorizada_do_estado"
                     indicadores_por_uso[uso_nome] = m_u
 
